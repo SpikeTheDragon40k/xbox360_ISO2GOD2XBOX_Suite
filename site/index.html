@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ISO2GOD2XBOX Suite</title>
-<meta name="description" content="A Linux desktop app (AppImage) and Bash scripts that convert Xbox 360 ISO images to Games on Demand (GOD) format and upload them to a modded Xbox 360 over FTP.">
+<meta name="description" content="A Linux desktop app (AppImage) and Bash scripts that convert Xbox 360 ISO images to Games on Demand (GOD) format, upload them to a modded Xbox 360 over FTP, and fill in Aurora's cover art.">
 <link rel="icon" type="image/svg+xml" href="logo.svg">
 <link rel="icon" type="image/png" href="logo.png">
 <meta property="og:type" content="website">
 <meta property="og:title" content="ISO2GOD2XBOX Suite">
-<meta property="og:description" content="Turn your Xbox 360 ISOs into installed games: convert and upload in one go, from Linux.">
+<meta property="og:description" content="Turn your Xbox 360 ISOs into installed games and give them cover art in Aurora, all from Linux.">
 <meta property="og:url" content="https://spikethedragon40k.github.io/xbox360_ISO2GOD2XBOX_Suite/">
 <meta property="og:image" content="https://spikethedragon40k.github.io/xbox360_ISO2GOD2XBOX_Suite/logo.png">
 <meta name="twitter:card" content="summary">
@@ -130,10 +130,10 @@ footer a:hover{color:var(--text)}
 <section id="app">
   <div class="wrap">
     <h2>The desktop app</h2>
-    <p class="lead"><b>Xbox 360 Suite</b> does the whole job in one window: see every game you have, convert, upload and manage your console. It's a single AppImage with nothing else to install.</p>
+    <p class="lead"><b>Xbox 360 Suite</b> does the whole job in one window: see every game you have, convert, upload, give your games cover art in Aurora and manage your console. It's a single AppImage with nothing else to install.</p>
     <img class="shot" src="app-library.png" width="1100" height="400" alt="Xbox 360 Suite's library: each game with its icon, Title ID, and whether it exists as an ISO, as a converted game and on the Xbox">
     <div class="grid">
-      <div class="card"><span class="ico">📚</span><h3>One library</h3><p>ISOs, converted games and games on the console in one list, matched by Title ID, with names and icons. One click sends everything new to the Xbox.</p></div>
+      <div class="card"><span class="ico">📚</span><h3>One library</h3><p>ISOs, converted games and games on the console in one list, matched by Title ID, with names and icons. One click sends everything new to the Xbox, and icons can be embedded in converted games so the dashboard shows them.</p></div>
       <div class="card"><span class="ico">⚡</span><h3>A queue that never waits</h3><p>The next game converts while the last one uploads. Progress, speed and time left for each job; pause, resume, cancel, retry and reorder.</p></div>
       <div class="card"><span class="ico">🖱️</span><h3>Drag and drop</h3><p>Drop <code>.iso</code> files, a folder of ISOs or converted games onto the window to queue them.</p></div>
       <div class="card"><span class="ico">🔁</span><h3>Uploads that survive</h3><p>Files already on the console are skipped, partial files continue where they stopped, and a dropped connection reconnects by itself.</p></div>
@@ -253,12 +253,14 @@ nano .env</code></pre></div>
   <div class="wrap">
     <h2>FAQ</h2>
     <p class="lead">Common questions, answered from the project's documentation.</p>
-    <details><summary>Should I use the desktop app or the scripts?</summary><div><p>The <a href="#app">desktop app</a> is the easiest: one download, nothing else to install, and it adds a game library, a job queue, network discovery and a console file manager. The scripts suit headless machines, servers and automation. Both read the same kind of settings: the app can import the scripts' <code>.env</code>.</p></div></details>
+    <details><summary>Should I use the desktop app or the scripts?</summary><div><p>The <a href="#app">desktop app</a> is the easiest: one download, nothing else to install, and it adds a game library, a job queue, network discovery, Aurora cover art and a console file manager. The scripts suit headless machines, servers and automation. Both read the same kind of settings: the app can import the scripts' <code>.env</code>.</p></div></details>
     <details><summary>What is "Games on Demand" (GOD) format?</summary><div><p>It's the format the Xbox 360 uses for games installed to its drive. Converting an ISO to GOD lets you launch it from Aurora or FreeStyle Dash without a disc. The conversion itself is done by <a href="https://github.com/iliazeus/iso2god-rs">iso2god-rs</a>.</p></div></details>
     <details><summary>Will it delete my ISOs?</summary><div><p>The desktop app keeps them unless you turn that off in Settings. The scripts delete them by default, but only after a conversion that succeeded and actually produced output. Set <code>KEEP_ISOS=1</code> or pass <code>-k</code> to keep them. Pressing Ctrl+C never deletes the ISO being converted. Each run writes a log file to the output folder.</p></div></details>
     <details><summary>My upload stopped halfway. What now?</summary><div><p>In the desktop app, press <b>Retry</b> in the queue (it also reconnects by itself after a dropped connection). With the scripts, just run <code>./god2xbox.sh</code> again. Either way, files that are already on the console are skipped and the upload carries on from where it stopped.</p></div></details>
     <details><summary>My games are on a USB drive, not the internal hard drive.</summary><div><p>In the app, change <b>Games folder on the Xbox</b> in Settings; use the <b>Xbox files</b> tab to find the right path. With the scripts, change <code>XBOX_REMOTE_PATH</code> (or pass <code>-r</code>), for example to a path under <code>/Usb0/</code>. If the folder you set doesn't exist, the script lists the folders at the top of the console's FTP server so you can pick the right one.</p></div></details>
     <details><summary>I uploaded the games but can't see them.</summary><div><p>Run a content scan in Aurora or FSD after uploading.</p></div></details>
+    <details><summary>How do I add cover art to Aurora?</summary><div><p>In the desktop app, open <b>Aurora art</b> and press <b>Load games from Aurora</b>. Pick a game to see its cover, background, icon and banner, then use <b>Search online</b> to choose a cover from XboxUnity, or <b>From file…</b> to use your own picture. <b>Fetch missing art for every game</b> fills in all the missing covers (and icons, if you tick that) in one go. Aurora must be running on the console with its FTP server on. The scripts don't do cover art.</p></div></details>
+    <details><summary>Why won't a game take a cover, or why does it say none was found?</summary><div><p>If the app says the console has no folder for the game, Aurora hasn't scanned it yet: run a content scan in Aurora, then press <b>Reload from Xbox</b>. "Not found" means XboxUnity has no cover for that game (the app also tries the Internet Archive's copy of XboxUnity); use <b>From file…</b> with a picture of your own instead.</p></div></details>
     <details><summary>Does it work on Windows or macOS?</summary><div><p>The desktop app is a Linux AppImage. The scripts are written for Linux too (Bash 4.3+): their live progress bar relies on Linux's <code>/proc</code>, and elsewhere the upload falls back to plain output.</p></div></details>
     <details><summary>Is my FTP password safe?</summary><div><p>The desktop app stores it in <code>~/.config/xbox360-suite/config.toml</code>, readable only by you. For the scripts, keep it in <code>.env</code> with <code>chmod 600</code>. The password is passed to lftp through an environment variable, so it never appears in the process list. Avoid <code>-p</code> on the command line, because it ends up in your shell history. <code>god2xbox.sh</code> warns you if <code>.env</code> is readable by other users, and <code>.env</code> is git-ignored.</p></div></details>
     <details><summary>Can I use it for games I don't own?</summary><div><p>No. Only use this software with games you own.</p></div></details>
