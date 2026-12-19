@@ -4,6 +4,11 @@
 #
 # Usage: gui/packaging/build-appimage.sh [output_dir]
 #
+# Set UPDATE_INFORMATION (for example
+# "gh-releases-zsync|owner|repo|latest|Xbox360Suite-*-x86_64.AppImage.zsync")
+# to embed it, so AppImageUpdate and similar tools can update the app; with
+# zsyncmake installed, a matching .zsync file is written next to the AppImage.
+#
 # Needs cargo. Downloads appimagetool if it isn't on PATH. Build on the
 # oldest distro you want to support (the CI uses Ubuntu 22.04): the
 # AppImage runs on systems with that glibc version or newer.
@@ -54,5 +59,11 @@ fi
 mkdir -p "$OUT_DIR"
 OUT="$OUT_DIR/Xbox360Suite-$VERSION-$ARCH.AppImage"
 # Extract-and-run works without FUSE (containers, CI).
-APPIMAGE_EXTRACT_AND_RUN=1 ARCH="$ARCH" "$TOOL" --no-appstream "$APPDIR" "$OUT"
+UPDATE_ARGS=()
+if [[ -n "${UPDATE_INFORMATION:-}" ]]; then
+  UPDATE_ARGS=(--updateinformation "$UPDATE_INFORMATION")
+fi
+# appimagetool writes the .zsync file to the current directory.
+cd "$OUT_DIR"
+APPIMAGE_EXTRACT_AND_RUN=1 ARCH="$ARCH" "$TOOL" --no-appstream "${UPDATE_ARGS[@]}" "$APPDIR" "$OUT"
 echo "Built $OUT"

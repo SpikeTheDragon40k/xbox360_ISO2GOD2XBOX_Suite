@@ -65,6 +65,11 @@ chmod +x Xbox360Suite-*-x86_64.AppImage
 ./Xbox360Suite-*-x86_64.AppImage
 ```
 
+Releases are built for updating in place: point
+[AppImageUpdate](https://github.com/AppImageCommunity/AppImageUpdate) at the
+file and it downloads only what changed. Each release also has the scripts as
+a tarball and a `SHA256SUMS` file to check your downloads against.
+
 ### Build it
 
 ```bash
@@ -74,7 +79,20 @@ packaging/build-appimage.sh         # build dist/Xbox360Suite-<version>-x86_64.A
 ```
 
 Building needs Rust 1.99 or newer. The CI builds on Ubuntu 22.04, so the AppImage runs on that release and anything newer.
-Pushing a `v*` tag attaches the AppImage to a GitHub release.
+
+### Make a release
+
+1. Set the new version in `gui/Cargo.toml`, run `cargo build` in `gui/` so
+   `Cargo.lock` follows, and merge that to `main`.
+2. In GitHub, go to **Actions → Release → Run workflow**, pick `main` and enter
+   the same version (for example `0.3.0`). Or push a tag yourself:
+   `git tag v0.3.0 && git push origin v0.3.0`.
+
+The workflow refuses a version that doesn't match `gui/Cargo.toml` or that was
+already released. It runs the tests, builds the AppImage, and publishes the
+release with the AppImage, its `.zsync` update file, the scripts tarball,
+`SHA256SUMS`, and notes generated from the merged pull requests. A version
+with a hyphen, such as `0.3.0-beta.1`, is published as a pre-release.
 
 The Aurora art page uses the `.asset` and console crates of
 [Aurora Asset Editor](https://github.com/XboxUnity/AuroraAssetEditor)
