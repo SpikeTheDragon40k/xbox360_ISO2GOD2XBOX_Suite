@@ -329,27 +329,29 @@ impl App {
             ui.add_space(8.0);
             ui.separator();
             ui.horizontal(|ui| {
-                if step == 0 {
-                    if ui.button(RichText::new("Get started").strong().color(GREEN)).clicked() {
-                        next = Some(1);
-                    }
-                } else if step < STEPS.len() {
-                    if ui.button(RichText::new("Next ›").strong()).clicked() {
-                        next = Some(step + 1);
-                    }
-                } else if ui.button(RichText::new("✔ Finish").strong().color(GREEN)).clicked() {
-                    finish = true;
-                }
-                if step > 0 && ui.button("‹ Back").clicked() {
-                    next = Some(step - 1);
+                // Skip on the left; Back then the main button on the right,
+                // so the main button always sits in the corner.
+                if ui
+                    .button("Skip for now")
+                    .on_hover_text("Keep the defaults; you can set things up in Settings")
+                    .clicked()
+                {
+                    skip = true;
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui
-                        .button("Skip for now")
-                        .on_hover_text("Keep the defaults; you can set things up in Settings")
-                        .clicked()
-                    {
-                        skip = true;
+                    if step == 0 {
+                        if ui.button(RichText::new("Get started").strong().color(GREEN)).clicked() {
+                            next = Some(1);
+                        }
+                    } else if step < STEPS.len() {
+                        if ui.button(RichText::new("Next ›").strong()).clicked() {
+                            next = Some(step + 1);
+                        }
+                    } else if ui.button(RichText::new("✔ Finish").strong().color(GREEN)).clicked() {
+                        finish = true;
+                    }
+                    if step > 0 && ui.button("‹ Back").clicked() {
+                        next = Some(step - 1);
                     }
                 });
             });
