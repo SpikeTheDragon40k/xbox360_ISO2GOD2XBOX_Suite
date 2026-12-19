@@ -37,8 +37,8 @@ is built in (it uses iso2god-rs as a library) and so is the FTP client.
   have to type its IP address.
 - **Xbox files:** browse the console's drives, and rename, delete, download or
   create folders.
-- **Icons:** downloaded from XboxUnity for the library, and optionally
-  embedded in converted games so the dashboard shows them.
+- **Icons:** when turned on, downloaded from XboxUnity for the library, and
+  optionally embedded in converted games so the dashboard shows them.
 - **Aurora art:** reads Aurora's game list from the console and shows each
   game's cover, background, icon and banner. Pick a cover from XboxUnity (or
   the Internet Archive's copy of it when XboxUnity is down), use your own
@@ -72,6 +72,14 @@ is built in (it uses iso2god-rs as a library) and so is the FTP client.
 
 Keyboard: `Ctrl+1`–`Ctrl+9` switch pages, `Ctrl+F` filters the library, `F5`
 refreshes the current page.
+
+On first start a short **setup guide** walks you through it: where your ISOs,
+converted games and save backups go, finding your Xbox (search the network or
+type its IP, then test the connection), and which things the app may do on
+its own. Those options start off: uploading after converting, downloading
+game icons, putting icons in converted games, deleting converted copies after
+uploading and deleting ISOs after converting. Run the guide again from
+**Settings → Setup guide…**.
 
 Settings live in `~/.config/xbox360-suite/config.toml` (mode 600). On first
 run the app picks up a `.env` from the current folder, and Settings has

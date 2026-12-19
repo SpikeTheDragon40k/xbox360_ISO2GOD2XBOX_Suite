@@ -22,6 +22,7 @@ mod addons;
 mod art;
 mod saves;
 mod updates;
+mod welcome;
 
 const GREEN: Color32 = Color32::from_rgb(0x4c, 0xc2, 0x4c);
 const XBOX_GREEN: Color32 = Color32::from_rgb(0x10, 0x7c, 0x10);
@@ -127,6 +128,7 @@ pub struct App {
     dialogs: Arc<Mutex<Vec<DialogResult>>>,
     toast: Option<(String, Instant)>,
     first_run: bool,
+    welcome: Option<welcome::Welcome>,
     logo: egui::TextureHandle,
 }
 
@@ -183,6 +185,7 @@ impl App {
             dialogs: Arc::default(),
             toast: None,
             first_run,
+            welcome: first_run.then(welcome::Welcome::new),
             logo: {
                 let img = image::load_from_memory(include_bytes!("../assets/icon-256.png"))
                     .expect("bundled icon")
@@ -890,6 +893,9 @@ impl App {
                 egui::Frame::group(ui.style()).show(ui, |ui| {
                     ui.heading("Welcome!");
                     ui.label("Set the folders for your ISOs and converted games, then find your Xbox. On the console, start Aurora or FreeStyle Dash with its FTP server enabled.");
+                    if ui.button("Open the setup guide").clicked() {
+                        self.open_welcome();
+                    }
                 });
                 ui.add_space(8.0);
             }
@@ -984,6 +990,9 @@ impl App {
                 if ui.add_enabled(dirty, egui::Button::new("Revert")).clicked() {
                     self.draft = self.cfg();
                 }
+                if ui.button("Setup guide…").on_hover_text("Walk through folders, the Xbox and options again").clicked() {
+                    self.open_welcome();
+                }
                 if ui.button("Import .env from the scripts…").clicked() {
                     self.dialog(|| {
                         rfd::FileDialog::new()
@@ -1030,6 +1039,10 @@ impl App {
     // -------------------------------------------------------------- windows
 
     fn windows(&mut self, ctx: &egui::Context) {
+        if self.welcome.is_some() {
+            self.welcome_window(ctx);
+            return;
+        }
         let cfg = self.cfg();
 
         if self.show_discover {

@@ -54,14 +54,15 @@ impl Default for Config {
                 .min(16),
             keep_isos: true,
             delete_after_upload: false,
-            upload_after_convert: true,
+            // Nothing happens on its own unless the user turns it on.
+            upload_after_convert: false,
             xbox_host: String::new(),
             ftp_port: 21,
             ftp_user: "xboxftp".into(),
             ftp_pass: "xboxftp".into(),
             remote_path: "/Hdd1/Content/0000000000000000".into(),
-            fetch_covers: true,
-            embed_icon: true,
+            fetch_covers: false,
+            embed_icon: false,
             saves_dir: home.join("xbox360").join("saves").display().to_string(),
         }
     }
