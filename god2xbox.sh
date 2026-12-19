@@ -294,7 +294,11 @@ for id in "${games[@]}"; do
   echo "[$i/${#games[@]}] $id$name ($(human "$gsize"))" | tee -a "$LOG" >/dev/null
   printf '[%d/%d] %s%s (%s)\n' "$i" "${#games[@]}" "$id" "$name" "$(human "$gsize")"
 
-  cmd="$SETTINGS; $MKDIR_BASE; mirror -R --verbose $(lq "$src") $(lq "$dst"); quit"
+  # --no-perms: don't try to chmod uploaded files. The Xbox FTP servers
+  # (Aurora/FSD/DashLaunch) support neither SITE CHMOD nor MFF, so mirror
+  # would fail at the very end with "Operation not supported" and, with
+  # cmd:fail-exit, the whole game would be reported as a failed upload.
+  cmd="$SETTINGS; $MKDIR_BASE; mirror -R --no-perms --verbose $(lq "$src") $(lq "$dst"); quit"
   game_start=$SECONDS
   log_start=$(wc -l < "$LOG")
 
