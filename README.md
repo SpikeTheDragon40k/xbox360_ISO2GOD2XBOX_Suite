@@ -62,7 +62,15 @@ is built in (it uses iso2god-rs as a library) and so is the FTP client.
   until you press **Install selected**. Saves, profiles and converted games
   are refused with a note saying why.
 
-Keyboard: `Ctrl+1`–`Ctrl+8` switch pages, `Ctrl+F` filters the library, `F5`
+- **Saves:** **Scan the Xbox** lists each profile (by gamertag) and the games
+  it has saves for. Tick games and press **Back up**: their saves are copied
+  to `~/xbox360/saves/<gamertag>/<Title ID> <game>/<date and time>/` (the
+  folder can be changed in Settings), so every backup is kept. **Restore**
+  puts a backup back on the same profile, after asking, and can back up
+  what's on the console first. Saves are tied to their profile, so they are
+  only restored to the profile they came from.
+
+Keyboard: `Ctrl+1`–`Ctrl+9` switch pages, `Ctrl+F` filters the library, `F5`
 refreshes the current page.
 
 Settings live in `~/.config/xbox360-suite/config.toml` (mode 600). On first

@@ -155,6 +155,18 @@ pub fn download(ftp: &mut FtpStream, remote: &str, dest: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Read a small remote file into memory (at most `max` bytes are kept).
+pub fn read(ftp: &mut FtpStream, remote: &str, max: u64) -> Result<Vec<u8>> {
+    let mut stream = ftp
+        .retr_as_stream(remote)
+        .map_err(|e| anyhow!("cannot download {remote}: {e}"))?;
+    let mut buf = Vec::new();
+    (&mut stream).take(max).read_to_end(&mut buf)?;
+    std::io::copy(&mut stream, &mut std::io::sink())?;
+    stream.finish().map_err(|e| anyhow!("download failed: {e}"))?;
+    Ok(buf)
+}
+
 /// Title ID folders already on the console.
 pub fn remote_titles(cfg: &Config) -> Result<Vec<RemoteEntry>> {
     let mut ftp = connect(cfg)?;

@@ -12,6 +12,7 @@ mod jobs;
 mod library;
 mod packages;
 mod progress;
+mod saves;
 mod updates;
 mod xbox;
 

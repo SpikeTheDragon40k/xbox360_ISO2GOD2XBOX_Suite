@@ -79,11 +79,11 @@ pub struct Package {
     pub thumbnail: Option<Vec<u8>>,
 }
 
-fn be32(b: &[u8], at: usize) -> u32 {
+pub(crate) fn be32(b: &[u8], at: usize) -> u32 {
     u32::from_be_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
 }
 
-fn utf16_at(b: &[u8], at: usize, len: usize) -> String {
+pub(crate) fn utf16_at(b: &[u8], at: usize, len: usize) -> String {
     let units: Vec<u16> = b[at..at + len]
         .chunks(2)
         .map(|c| u16::from_be_bytes([c[0], c[1]]))

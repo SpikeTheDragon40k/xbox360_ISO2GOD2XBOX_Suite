@@ -20,6 +20,7 @@ use crate::xbox;
 
 mod addons;
 mod art;
+mod saves;
 mod updates;
 
 const GREEN: Color32 = Color32::from_rgb(0x4c, 0xc2, 0x4c);
@@ -34,6 +35,7 @@ enum Tab {
     Art,
     Updates,
     Addons,
+    Saves,
     Console,
     Settings,
     Log,
@@ -52,6 +54,7 @@ enum LibView {
 enum FolderField {
     Iso,
     God,
+    Saves,
 }
 
 enum DialogResult {
@@ -81,6 +84,11 @@ enum Confirm {
         version: u32,
         path: String,
     },
+    RestoreSave {
+        backup: crate::saves::Backup,
+        profile: crate::saves::Profile,
+    },
+    DeleteBackup(crate::saves::Backup),
 }
 
 #[derive(Default)]
@@ -105,6 +113,8 @@ pub struct App {
     updates: crate::updates::Updates,
     tu: updates::UpdatesUi,
     addons: addons::AddonsUi,
+    saves: crate::saves::Saves,
+    sv: saves::SavesUi,
     /// Paths given on the command line ("Open with"), handled like a drop.
     opened: Vec<PathBuf>,
     discover: Arc<Mutex<Discover>>,
@@ -156,6 +166,8 @@ impl App {
             updates: Default::default(),
             tu: Default::default(),
             addons: Default::default(),
+            saves: Default::default(),
+            sv: Default::default(),
             opened: std::env::args_os()
                 .skip(1)
                 .map(PathBuf::from)
@@ -898,6 +910,12 @@ impl App {
                     pick = Some((FolderField::God, d.god_dir()));
                 }
                 ui.end_row();
+                ui.label("Save backups");
+                ui.add_sized([420.0, 22.0], egui::TextEdit::singleline(&mut d.saves_dir));
+                if ui.button("Browse…").clicked() {
+                    pick = Some((FolderField::Saves, d.saves_dir()));
+                }
+                ui.end_row();
             });
 
             ui.add_space(10.0);
@@ -1095,16 +1113,47 @@ impl App {
                     "Remove the title update?",
                     format!("Delete title update {version} ({path}) from the console? You can install it again later."),
                 ),
+                Confirm::RestoreSave { backup, profile } => (
+                    "Restore these saves?",
+                    format!(
+                        "Copy the backup of {} from {} to {} on the Xbox? Save files with the same names there are replaced; other saves are left alone.",
+                        if backup.m.game.is_empty() {
+                            &backup.m.title_id
+                        } else {
+                            &backup.m.game
+                        },
+                        backup.m.created,
+                        profile.label()
+                    ),
+                ),
+                Confirm::DeleteBackup(b) => (
+                    "Delete this backup?",
+                    format!(
+                        "Permanently delete the backup of {} from {}?",
+                        if b.m.game.is_empty() { &b.m.title_id } else { &b.m.game },
+                        b.m.created
+                    ),
+                ),
+            };
+            let has_saves_now = match c {
+                Confirm::RestoreSave { backup, profile } => {
+                    profile.games.iter().any(|g| g.title_id == backup.m.title_id)
+                }
+                _ => false,
             };
             let (yes_label, yes_color) = match c {
                 Confirm::SendAll { .. } => ("Send", GREEN),
                 Confirm::RemoveUpdate { .. } => ("Remove", RED),
+                Confirm::RestoreSave { .. } => ("Restore", AMBER),
                 _ => ("Delete", RED),
             };
             let mut decision = None;
             egui::Modal::new(egui::Id::unique("confirm")).show(ctx, |ui| {
                 ui.heading(title);
                 ui.label(body);
+                if has_saves_now {
+                    ui.checkbox(&mut self.sv.safety, "Back up the saves on the Xbox first");
+                }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if ui.button(RichText::new(yes_label).color(yes_color)).clicked() {
@@ -1142,6 +1191,14 @@ impl App {
                             path,
                         } => {
                             self.updates.remove(&cfg, ctx, title_id, version, path);
+                        }
+                        Confirm::RestoreSave { backup, profile } => {
+                            self.saves.restore(&cfg, ctx, backup, profile, self.sv.safety);
+                        }
+                        Confirm::DeleteBackup(b) => {
+                            if let Err(e) = self.saves.delete_backup(&cfg, &b) {
+                                self.notify(format!("{e:#}"));
+                            }
                         }
                         Confirm::SendAll { converts, uploads } => {
                             for (path, name, tid) in uploads {
@@ -1261,7 +1318,7 @@ impl App {
                     badge(waiting).map(|b| (b, if active > 0 { GREEN } else { AMBER }))
                 };
                 #[allow(clippy::type_complexity)]
-                let items: [(Tab, &str, &str, Option<(String, Color32)>, &str); 8] = [
+                let items: [(Tab, &str, &str, Option<(String, Color32)>, &str); 9] = [
                     (
                         Tab::Library,
                         "📚",
@@ -1285,9 +1342,10 @@ impl App {
                         badge(self.addons.items.len()).map(|b| (b, Color32::GRAY)),
                         "Ctrl+5",
                     ),
-                    (Tab::Console, "📁", "Xbox files", None, "Ctrl+6"),
-                    (Tab::Settings, "⚙", "Settings", None, "Ctrl+7"),
-                    (Tab::Log, "📜", "Log", None, "Ctrl+8"),
+                    (Tab::Saves, "💾", "Saves", None, "Ctrl+6"),
+                    (Tab::Console, "📁", "Xbox files", None, "Ctrl+7"),
+                    (Tab::Settings, "⚙", "Settings", None, "Ctrl+8"),
+                    (Tab::Log, "📜", "Log", None, "Ctrl+9"),
                 ];
                 for (tab, icon, label, badge, keys) in items {
                     if nav_item(ui, self.tab == tab, icon, label, badge)
@@ -1359,6 +1417,7 @@ impl App {
                 DialogResult::AddPackages(v) => self.add_packages(v, ctx),
                 DialogResult::Folder(FolderField::Iso, p) => self.draft.iso_dir = p.display().to_string(),
                 DialogResult::Folder(FolderField::God, p) => self.draft.god_dir = p.display().to_string(),
+                DialogResult::Folder(FolderField::Saves, p) => self.draft.saves_dir = p.display().to_string(),
                 DialogResult::EnvFile(p) => match self.draft.import_env(&p) {
                     Ok(()) => self.notify("Imported. Review the settings, then Save."),
                     Err(e) => self.notify(format!("Could not read {}: {e}", p.display())),
@@ -1410,9 +1469,10 @@ impl eframe::App for App {
                 (egui::Key::Num3, Tab::Art),
                 (egui::Key::Num4, Tab::Updates),
                 (egui::Key::Num5, Tab::Addons),
-                (egui::Key::Num6, Tab::Console),
-                (egui::Key::Num7, Tab::Settings),
-                (egui::Key::Num8, Tab::Log),
+                (egui::Key::Num6, Tab::Saves),
+                (egui::Key::Num7, Tab::Console),
+                (egui::Key::Num8, Tab::Settings),
+                (egui::Key::Num9, Tab::Log),
             ] {
                 if i.consume_key(egui::Modifiers::COMMAND, key) {
                     self.tab = tab;
@@ -1429,6 +1489,13 @@ impl eframe::App for App {
                     }
                 }
                 Tab::Console => self.console.go(&cfg, self.console.path(), &ctx),
+                Tab::Addons => self.addons.check(&cfg, &ctx),
+                Tab::Saves => {
+                    self.saves.reload_backups(&cfg);
+                    if !cfg.xbox_host.trim().is_empty() {
+                        self.saves.scan(&cfg, &ctx);
+                    }
+                }
                 _ => self.refresh_library(&ctx, true),
             }
         }
@@ -1479,6 +1546,7 @@ impl eframe::App for App {
             Tab::Art => self.art_tab(ui),
             Tab::Updates => self.updates_tab(ui),
             Tab::Addons => self.addons_tab(ui),
+            Tab::Saves => self.saves_tab(ui),
             Tab::Console => self.console_tab(ui),
             Tab::Settings => self.settings_tab(ui),
             Tab::Log => self.log_tab(ui),
