@@ -139,9 +139,10 @@ footer a:hover{color:var(--text)}
       <div class="card"><span class="ico">🔁</span><h3>Uploads that survive</h3><p>Files already on the console are skipped, partial files continue where they stopped, and a dropped connection reconnects by itself.</p></div>
       <div class="card"><span class="ico">📡</span><h3>Finds your Xbox</h3><p><b>Discover</b> scans your network for the console's FTP server, so you don't have to look up its IP address.</p></div>
       <div class="card"><span class="ico">🗂️</span><h3>Console file manager</h3><p>Browse the Xbox's drives, and rename, delete, download or create folders, all over FTP.</p></div>
-      <div class="card"><span class="ico">🖼️</span><h3>Icons on the dashboard</h3><p>Game icons are fetched from XboxUnity and can be embedded in converted games, so Aurora and FSD show them.</p></div>
+      <div class="card"><span class="ico">🎨</span><h3>Aurora cover art</h3><p>See every game's cover, background, icon and banner in Aurora. Pick covers from XboxUnity, use your own pictures, or fill in everything that's missing in one click, written straight to the console.</p></div>
       <div class="card"><span class="ico">📦</span><h3>Nothing to install</h3><p>The converter and the FTP client are built in. No iso2god, no lftp, no terminal.</p></div>
     </div>
+    <img class="shot" src="app-aurora.png" width="1100" height="560" loading="lazy" alt="The Aurora art page: Aurora's games with which art each has, the selected game's cover and icon, and covers found on XboxUnity">
     <h3 class="sub">Get it</h3>
     <ol class="steps">
       <li>
@@ -271,7 +272,8 @@ nano .env</code></pre></div>
     <div class="grid">
       <div class="card"><h3><a href="https://github.com/iliazeus/iso2god-rs">iso2god-rs</a></h3><p>Does the actual ISO → GOD conversion, in the scripts and, as a library, in the app.</p></div>
       <div class="card"><h3><a href="https://github.com/emilk/egui">egui</a></h3><p>Draws the desktop app's interface.</p></div>
-      <div class="card"><h3><a href="https://xboxunity.net">XboxUnity</a></h3><p>Provides the game icons the app shows and embeds.</p></div>
+      <div class="card"><h3><a href="https://github.com/XboxUnity/AuroraAssetEditor">Aurora Asset Editor</a></h3><p>Its public-domain crates read and write Aurora's <code>.asset</code> files for the Aurora art page.</p></div>
+      <div class="card"><h3><a href="https://xboxunity.net">XboxUnity</a></h3><p>Provides the game icons and the covers the app shows, embeds and sends to Aurora.</p></div>
       <div class="card"><h3>lftp</h3><p>Handles the scripts' FTP transfer and resuming.</p></div>
       <div class="card"><h3>whiptail / dialog</h3><p>Draw the optional text menu.</p></div>
     </div>

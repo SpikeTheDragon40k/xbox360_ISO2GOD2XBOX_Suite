@@ -39,6 +39,16 @@ is built in (it uses iso2god-rs as a library) and so is the FTP client.
   create folders.
 - **Icons:** downloaded from XboxUnity for the library, and optionally
   embedded in converted games so the dashboard shows them.
+- **Aurora art:** reads Aurora's game list from the console and shows each
+  game's cover, background, icon and banner. Pick a cover from XboxUnity (or
+  the Internet Archive's copy of it when XboxUnity is down), use your own
+  picture, or press **Fetch missing art for every game** to fill in every
+  missing cover and icon in one go. Pictures are resized to Aurora's sizes and
+  written as Aurora `.asset` files straight to the console, so there's no
+  Windows tool in the loop. Aurora must be running, with its FTP server on.
+
+Keyboard: `Ctrl+1`–`Ctrl+6` switch pages, `Ctrl+F` filters the library, `F5`
+refreshes the current page.
 
 Settings live in `~/.config/xbox360-suite/config.toml` (mode 600). On first
 run the app picks up a `.env` from the current folder, and Settings has
@@ -63,8 +73,12 @@ cargo run --release                 # run from source
 packaging/build-appimage.sh         # build dist/Xbox360Suite-<version>-x86_64.AppImage
 ```
 
-The CI builds on Ubuntu 22.04, so the AppImage runs on that release and anything newer.
+Building needs Rust 1.99 or newer. The CI builds on Ubuntu 22.04, so the AppImage runs on that release and anything newer.
 Pushing a `v*` tag attaches the AppImage to a GitHub release.
+
+The Aurora art page uses the `.asset` and console crates of
+[Aurora Asset Editor](https://github.com/XboxUnity/AuroraAssetEditor)
+(public domain).
 
 ## Requirements (scripts)
 
