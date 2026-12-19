@@ -47,7 +47,14 @@ is built in (it uses iso2god-rs as a library) and so is the FTP client.
   written as Aurora `.asset` files straight to the console, so there's no
   Windows tool in the loop. Aurora must be running, with its FTP server on.
 
-Keyboard: `Ctrl+1`–`Ctrl+6` switch pages, `Ctrl+F` filters the library, `F5`
+- **Title updates:** pick a game to see its updates on XboxUnity, matched to
+  your exact release of it (its Media ID, read from the ISO, the converted
+  game or the console). **Install** downloads the update and puts it where
+  the console looks for it: `TU_…` files in `Hdd1/Cache`, `tu…` files in the
+  game's `000B0000` folder. The page shows which update is installed, and
+  **Remove** takes it off again.
+
+Keyboard: `Ctrl+1`–`Ctrl+7` switch pages, `Ctrl+F` filters the library, `F5`
 refreshes the current page.
 
 Settings live in `~/.config/xbox360-suite/config.toml` (mode 600). On first

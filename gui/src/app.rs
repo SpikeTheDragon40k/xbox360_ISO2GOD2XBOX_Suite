@@ -19,6 +19,7 @@ use crate::progress::{human_bytes, human_duration};
 use crate::xbox;
 
 mod art;
+mod updates;
 
 const GREEN: Color32 = Color32::from_rgb(0x4c, 0xc2, 0x4c);
 const XBOX_GREEN: Color32 = Color32::from_rgb(0x10, 0x7c, 0x10);
@@ -30,6 +31,7 @@ enum Tab {
     Library,
     Queue,
     Art,
+    Updates,
     Console,
     Settings,
     Log,
@@ -71,6 +73,11 @@ enum Confirm {
         converts: Vec<PathBuf>,
         uploads: Vec<(PathBuf, String, String)>,
     },
+    RemoveUpdate {
+        title_id: String,
+        version: u32,
+        path: String,
+    },
 }
 
 #[derive(Default)]
@@ -92,6 +99,8 @@ pub struct App {
     focus_filter: bool,
     aurora: Aurora,
     art: art::ArtUi,
+    updates: crate::updates::Updates,
+    tu: updates::UpdatesUi,
     discover: Arc<Mutex<Discover>>,
     show_discover: bool,
     conn_test: Arc<Mutex<Option<Result<String, String>>>>,
@@ -138,6 +147,8 @@ impl App {
             focus_filter: false,
             aurora: Aurora::default(),
             art: art::ArtUi::default(),
+            updates: Default::default(),
+            tu: Default::default(),
             discover: Arc::default(),
             show_discover: false,
             conn_test: Arc::default(),
@@ -1051,9 +1062,14 @@ impl App {
                     }
                     format!("This will {}.", parts.join(" and "))
                 }),
+                Confirm::RemoveUpdate { version, path, .. } => (
+                    "Remove the title update?",
+                    format!("Delete title update {version} ({path}) from the console? You can install it again later."),
+                ),
             };
             let (yes_label, yes_color) = match c {
                 Confirm::SendAll { .. } => ("Send", GREEN),
+                Confirm::RemoveUpdate { .. } => ("Remove", RED),
                 _ => ("Delete", RED),
             };
             let mut decision = None;
@@ -1090,6 +1106,13 @@ impl App {
                                 dirty.store(true, Ordering::Relaxed);
                                 ctx2.request_repaint();
                             });
+                        }
+                        Confirm::RemoveUpdate {
+                            title_id,
+                            version,
+                            path,
+                        } => {
+                            self.updates.remove(&cfg, ctx, title_id, version, path);
                         }
                         Confirm::SendAll { converts, uploads } => {
                             for (path, name, tid) in uploads {
@@ -1209,7 +1232,7 @@ impl App {
                     badge(waiting).map(|b| (b, if active > 0 { GREEN } else { AMBER }))
                 };
                 #[allow(clippy::type_complexity)]
-                let items: [(Tab, &str, &str, Option<(String, Color32)>, &str); 6] = [
+                let items: [(Tab, &str, &str, Option<(String, Color32)>, &str); 7] = [
                     (
                         Tab::Library,
                         "📚",
@@ -1225,9 +1248,10 @@ impl App {
                         badge(art_games).map(|b| (b, Color32::GRAY)),
                         "Ctrl+3",
                     ),
-                    (Tab::Console, "📁", "Xbox files", None, "Ctrl+4"),
-                    (Tab::Settings, "⚙", "Settings", None, "Ctrl+5"),
-                    (Tab::Log, "📜", "Log", None, "Ctrl+6"),
+                    (Tab::Updates, "⬇", "Title updates", None, "Ctrl+4"),
+                    (Tab::Console, "📁", "Xbox files", None, "Ctrl+5"),
+                    (Tab::Settings, "⚙", "Settings", None, "Ctrl+6"),
+                    (Tab::Log, "📜", "Log", None, "Ctrl+7"),
                 ];
                 for (tab, icon, label, badge, keys) in items {
                     if nav_item(ui, self.tab == tab, icon, label, badge)
@@ -1345,9 +1369,10 @@ impl eframe::App for App {
                 (egui::Key::Num1, Tab::Library),
                 (egui::Key::Num2, Tab::Queue),
                 (egui::Key::Num3, Tab::Art),
-                (egui::Key::Num4, Tab::Console),
-                (egui::Key::Num5, Tab::Settings),
-                (egui::Key::Num6, Tab::Log),
+                (egui::Key::Num4, Tab::Updates),
+                (egui::Key::Num5, Tab::Console),
+                (egui::Key::Num6, Tab::Settings),
+                (egui::Key::Num7, Tab::Log),
             ] {
                 if i.consume_key(egui::Modifiers::COMMAND, key) {
                     self.tab = tab;
@@ -1358,6 +1383,11 @@ impl eframe::App for App {
             let cfg = self.cfg();
             match self.tab {
                 Tab::Art => self.aurora.refresh(&cfg, &ctx),
+                Tab::Updates => {
+                    if let Some(t) = self.tu.selected.clone() {
+                        self.updates.check(&cfg, &ctx, t);
+                    }
+                }
                 Tab::Console => self.console.go(&cfg, self.console.path(), &ctx),
                 _ => self.refresh_library(&ctx, true),
             }
@@ -1407,6 +1437,7 @@ impl eframe::App for App {
             Tab::Library => self.library_tab(ui),
             Tab::Queue => self.queue_tab(ui),
             Tab::Art => self.art_tab(ui),
+            Tab::Updates => self.updates_tab(ui),
             Tab::Console => self.console_tab(ui),
             Tab::Settings => self.settings_tab(ui),
             Tab::Log => self.log_tab(ui),

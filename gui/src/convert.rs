@@ -18,6 +18,8 @@ use crate::progress::{Control, Progress, Tracked};
 #[derive(Clone, Debug)]
 pub struct IsoInfo {
     pub title_id: u32,
+    /// Identifies the exact disc release; title updates are matched on it.
+    pub media_id: u32,
     pub name: Option<String>,
     pub xbox_original: bool,
     pub disc_number: u8,
@@ -42,6 +44,7 @@ pub fn read_iso_info(path: &Path) -> Result<IsoInfo> {
     let e = info.execution_info;
     Ok(IsoInfo {
         title_id: e.title_id,
+        media_id: e.media_id,
         name: title_name(e.title_id),
         xbox_original: matches!(info.content_type, ContentType::XboxOriginal),
         disc_number: e.disc_number,
@@ -236,6 +239,8 @@ pub fn free_space(path: &Path) -> Option<u64> {
 pub struct GodGame {
     pub title_id: String,
     pub name: Option<String>,
+    /// From the CON header, as 8 hex digits.
+    pub media_id: Option<String>,
     pub path: PathBuf,
     pub size: u64,
 }
@@ -255,8 +260,10 @@ pub fn scan_god_dir(dir: &Path) -> Vec<GodGame> {
         if size == 0 {
             continue; // empty leftover folder, not a game
         }
+        let (title, media_id) = read_god_header(&path);
         v.push(GodGame {
-            name: read_god_title(&path).or_else(|| title_name(tid)),
+            name: title.or_else(|| title_name(tid)),
+            media_id,
             size,
             title_id: name.to_uppercase(),
             path,
@@ -281,32 +288,38 @@ pub fn dir_size(p: &Path) -> u64 {
         .sum()
 }
 
-/// Read the display name stored in a GOD CON header (UTF-16BE at 0x411).
-fn read_god_title(title_dir: &Path) -> Option<String> {
-    for ct in fs::read_dir(title_dir).ok()?.flatten() {
-        for f in fs::read_dir(ct.path()).ok()?.flatten() {
+/// Read the display name (UTF-16BE at 0x411) and the Media ID (0x354) from
+/// the CON header of a GOD title folder.
+fn read_god_header(title_dir: &Path) -> (Option<String>, Option<String>) {
+    let Ok(types) = fs::read_dir(title_dir) else {
+        return (None, None);
+    };
+    for ct in types.flatten() {
+        let Ok(files) = fs::read_dir(ct.path()) else { continue };
+        for f in files.flatten() {
             let p = f.path();
-            if p.is_file() {
-                let data = fs::read(&p).ok()?;
-                if data.len() < 0x411 + 0x80
-                    || &data[0..4] != b"LIVE" && &data[0..4] != b"CON " && &data[0..4] != b"PIRS"
-                {
-                    continue;
-                }
-                let raw = &data[0x411..0x411 + 0x80];
-                let units: Vec<u16> = raw
-                    .chunks(2)
-                    .map(|c| u16::from_be_bytes([c[0], c[1]]))
-                    .take_while(|&u| u != 0)
-                    .collect();
-                let s = String::from_utf16_lossy(&units).trim().to_string();
-                if !s.is_empty() {
-                    return Some(s);
-                }
+            if !p.is_file() {
+                continue;
             }
+            let Ok(data) = fs::read(&p) else { continue };
+            if data.len() < 0x411 + 0x80 || &data[0..4] != b"LIVE" && &data[0..4] != b"CON " && &data[0..4] != b"PIRS" {
+                continue;
+            }
+            let raw = &data[0x411..0x411 + 0x80];
+            let units: Vec<u16> = raw
+                .chunks(2)
+                .map(|c| u16::from_be_bytes([c[0], c[1]]))
+                .take_while(|&u| u != 0)
+                .collect();
+            let name = String::from_utf16_lossy(&units).trim().to_string();
+            let media = u32::from_be_bytes([data[0x354], data[0x355], data[0x356], data[0x357]]);
+            return (
+                (!name.is_empty()).then_some(name),
+                (media != 0).then(|| format!("{media:08X}")),
+            );
         }
     }
-    None
+    (None, None)
 }
 
 /// List `.iso` files in a folder (non-recursive, case-insensitive).

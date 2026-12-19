@@ -11,6 +11,7 @@ mod discovery;
 mod jobs;
 mod library;
 mod progress;
+mod updates;
 mod xbox;
 
 use eframe::egui;
