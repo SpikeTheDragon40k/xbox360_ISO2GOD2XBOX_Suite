@@ -272,7 +272,7 @@ pub fn backup(
     let gdir = cfg
         .saves_dir()
         .join(clean(&profile.label()))
-        .join(clean(&format!("{} {game_name}", game.title_id).trim()));
+        .join(clean(format!("{} {game_name}", game.title_id).trim()));
     let mut dir = gdir.join(&stamp);
     let mut n = 2;
     while dir.exists() {
