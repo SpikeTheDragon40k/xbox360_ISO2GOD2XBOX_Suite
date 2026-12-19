@@ -18,6 +18,7 @@ use crate::library::{Library, Row};
 use crate::progress::{human_bytes, human_duration};
 use crate::xbox;
 
+mod addons;
 mod art;
 mod updates;
 
@@ -32,6 +33,7 @@ enum Tab {
     Queue,
     Art,
     Updates,
+    Addons,
     Console,
     Settings,
     Log,
@@ -57,6 +59,7 @@ enum DialogResult {
     Folder(FolderField, PathBuf),
     EnvFile(PathBuf),
     Download { remote: String, local: PathBuf },
+    AddPackages(Vec<PathBuf>),
     ArtFile { game: ArtGame, art: Art, path: PathBuf },
 }
 
@@ -101,6 +104,9 @@ pub struct App {
     art: art::ArtUi,
     updates: crate::updates::Updates,
     tu: updates::UpdatesUi,
+    addons: addons::AddonsUi,
+    /// Paths given on the command line ("Open with"), handled like a drop.
+    opened: Vec<PathBuf>,
     discover: Arc<Mutex<Discover>>,
     show_discover: bool,
     conn_test: Arc<Mutex<Option<Result<String, String>>>>,
@@ -149,6 +155,12 @@ impl App {
             art: art::ArtUi::default(),
             updates: Default::default(),
             tu: Default::default(),
+            addons: Default::default(),
+            opened: std::env::args_os()
+                .skip(1)
+                .map(PathBuf::from)
+                .filter(|p| p.exists())
+                .collect(),
             discover: Arc::default(),
             show_discover: false,
             conn_test: Arc::default(),
@@ -256,13 +268,16 @@ impl App {
     }
 
     /// Queue whatever was dropped: ISOs to convert, GOD folders to upload.
-    fn handle_paths(&mut self, paths: Vec<PathBuf>) {
+    fn handle_paths(&mut self, paths: Vec<PathBuf>, ctx: &egui::Context) {
         let upload = self.cfg().upload_after_convert;
         let (mut isos, mut gods) = (0, 0);
+        let mut pkgs = Vec::new();
         for p in paths {
             if p.is_file() && convert::is_iso(&p) {
                 self.queue.add_convert(p, upload);
                 isos += 1;
+            } else if p.is_file() && crate::packages::sniff(&p) {
+                pkgs.push(p);
             } else if p.is_dir() {
                 let name = p
                     .file_name()
@@ -277,14 +292,28 @@ impl App {
                     self.queue.add_convert(iso, upload);
                     isos += 1;
                 }
+                let before = isos + gods;
                 for g in convert::scan_god_dir(&p) {
                     self.queue.add_upload(g.path, g.name.unwrap_or_default(), g.title_id);
                     gods += 1;
                 }
+                if isos + gods == before && crate::packages::scan(&p).iter().any(|r| r.is_ok()) {
+                    pkgs.push(p);
+                }
             }
         }
+        if !pkgs.is_empty() {
+            // Packages are only listed for review; the user presses Install.
+            self.add_packages(pkgs, ctx);
+            if isos + gods > 0 {
+                self.notify(format!(
+                    "Queued {isos} ISO(s) to convert and {gods} game(s) to upload. Packages are waiting on the DLC & add-ons page."
+                ));
+            }
+            return;
+        }
         if isos + gods == 0 {
-            self.notify("Nothing to do: drop .iso files, a folder of ISOs, or GOD (Title ID) folders.");
+            self.notify("Nothing to do: drop .iso files, GOD (Title ID) folders, DLC or other packages.");
         } else {
             self.notify(format!("Queued {isos} ISO(s) to convert and {gods} game(s) to upload."));
             self.tab = Tab::Queue;
@@ -602,7 +631,7 @@ impl App {
             if ui.button("🗑 Clear finished").clicked() {
                 self.queue.remove_finished();
             }
-            ui.weak("Tip: drop .iso files or GOD folders anywhere on the window to queue them.");
+            ui.weak("Tip: drop .iso files, GOD folders or DLC anywhere on the window.");
         });
         ui.separator();
 
@@ -1232,7 +1261,7 @@ impl App {
                     badge(waiting).map(|b| (b, if active > 0 { GREEN } else { AMBER }))
                 };
                 #[allow(clippy::type_complexity)]
-                let items: [(Tab, &str, &str, Option<(String, Color32)>, &str); 7] = [
+                let items: [(Tab, &str, &str, Option<(String, Color32)>, &str); 8] = [
                     (
                         Tab::Library,
                         "📚",
@@ -1249,9 +1278,16 @@ impl App {
                         "Ctrl+3",
                     ),
                     (Tab::Updates, "⬇", "Title updates", None, "Ctrl+4"),
-                    (Tab::Console, "📁", "Xbox files", None, "Ctrl+5"),
-                    (Tab::Settings, "⚙", "Settings", None, "Ctrl+6"),
-                    (Tab::Log, "📜", "Log", None, "Ctrl+7"),
+                    (
+                        Tab::Addons,
+                        "📦",
+                        "DLC & add-ons",
+                        badge(self.addons.items.len()).map(|b| (b, Color32::GRAY)),
+                        "Ctrl+5",
+                    ),
+                    (Tab::Console, "📁", "Xbox files", None, "Ctrl+6"),
+                    (Tab::Settings, "⚙", "Settings", None, "Ctrl+7"),
+                    (Tab::Log, "📜", "Log", None, "Ctrl+8"),
                 ];
                 for (tab, icon, label, badge, keys) in items {
                     if nav_item(ui, self.tab == tab, icon, label, badge)
@@ -1319,7 +1355,8 @@ impl App {
         let results: Vec<DialogResult> = std::mem::take(&mut *self.dialogs.lock().unwrap());
         for r in results {
             match r {
-                DialogResult::AddIsos(v) => self.handle_paths(v),
+                DialogResult::AddIsos(v) => self.handle_paths(v, ctx),
+                DialogResult::AddPackages(v) => self.add_packages(v, ctx),
                 DialogResult::Folder(FolderField::Iso, p) => self.draft.iso_dir = p.display().to_string(),
                 DialogResult::Folder(FolderField::God, p) => self.draft.god_dir = p.display().to_string(),
                 DialogResult::EnvFile(p) => match self.draft.import_env(&p) {
@@ -1349,9 +1386,11 @@ impl eframe::App for App {
         }
 
         // Drag and drop.
-        let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
+        let mut dropped: Vec<PathBuf> =
+            ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
+        dropped.append(&mut self.opened);
         if !dropped.is_empty() {
-            self.handle_paths(dropped);
+            self.handle_paths(dropped, &ctx);
         }
         let hovering = ctx.input(|i| !i.raw.hovered_files.is_empty());
 
@@ -1370,9 +1409,10 @@ impl eframe::App for App {
                 (egui::Key::Num2, Tab::Queue),
                 (egui::Key::Num3, Tab::Art),
                 (egui::Key::Num4, Tab::Updates),
-                (egui::Key::Num5, Tab::Console),
-                (egui::Key::Num6, Tab::Settings),
-                (egui::Key::Num7, Tab::Log),
+                (egui::Key::Num5, Tab::Addons),
+                (egui::Key::Num6, Tab::Console),
+                (egui::Key::Num7, Tab::Settings),
+                (egui::Key::Num8, Tab::Log),
             ] {
                 if i.consume_key(egui::Modifiers::COMMAND, key) {
                     self.tab = tab;
@@ -1438,6 +1478,7 @@ impl eframe::App for App {
             Tab::Queue => self.queue_tab(ui),
             Tab::Art => self.art_tab(ui),
             Tab::Updates => self.updates_tab(ui),
+            Tab::Addons => self.addons_tab(ui),
             Tab::Console => self.console_tab(ui),
             Tab::Settings => self.settings_tab(ui),
             Tab::Log => self.log_tab(ui),

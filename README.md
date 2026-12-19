@@ -54,7 +54,15 @@ is built in (it uses iso2god-rs as a library) and so is the FTP client.
   game's `000B0000` folder. The page shows which update is installed, and
   **Remove** takes it off again.
 
-Keyboard: `Ctrl+1`–`Ctrl+7` switch pages, `Ctrl+F` filters the library, `F5`
+- **DLC & add-ons:** add DLC, Arcade games, themes, gamer pictures, avatar
+  items or demos (files, a folder of them, or drop them on the window). The
+  page reads each package and shows what it is, which game it belongs to and
+  where it will go (`Content/0000000000000000/<Title ID>/<type>/`), and
+  **Check the Xbox** shows which are already there. Nothing is installed
+  until you press **Install selected**. Saves, profiles and converted games
+  are refused with a note saying why.
+
+Keyboard: `Ctrl+1`–`Ctrl+8` switch pages, `Ctrl+F` filters the library, `F5`
 refreshes the current page.
 
 Settings live in `~/.config/xbox360-suite/config.toml` (mode 600). On first

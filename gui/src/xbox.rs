@@ -166,7 +166,7 @@ pub fn remote_titles(cfg: &Config) -> Result<Vec<RemoteEntry>> {
 }
 
 /// Every regular file under `dir`, as (relative path with `/`, size).
-fn local_files(dir: &Path) -> Result<Vec<(String, PathBuf, u64)>> {
+pub fn local_files(dir: &Path) -> Result<Vec<(String, PathBuf, u64)>> {
     fn walk(base: &Path, p: &Path, out: &mut Vec<(String, PathBuf, u64)>) -> Result<()> {
         for e in fs::read_dir(p)? {
             let e = e?;
@@ -196,7 +196,24 @@ pub fn upload_dir(
     control: &Control,
     log: &dyn Fn(String),
 ) -> Result<()> {
-    let files = local_files(local).context("cannot read the local game folder")?;
+    let files: Vec<(String, PathBuf, u64)> = local_files(local)
+        .context("cannot read the local game folder")?
+        .into_iter()
+        .map(|(rel, path, size)| (join(remote_dir, &rel), path, size))
+        .collect();
+    upload_files(cfg, &files, progress, control, log)
+}
+
+/// Upload files, each given as (remote path, local path, size), resuming
+/// partial files and skipping complete ones. Reconnects and resumes on
+/// network errors.
+pub fn upload_files(
+    cfg: &Config,
+    files: &[(String, PathBuf, u64)],
+    progress: &Progress,
+    control: &Control,
+    log: &dyn Fn(String),
+) -> Result<()> {
     let total: u64 = files.iter().map(|f| f.2).sum();
     progress.start("Uploading", total);
 
@@ -204,10 +221,10 @@ pub fn upload_dir(
     let mut idx = 0;
     let mut failures = 0;
     while idx < files.len() {
-        let (rel, path, size) = &files[idx];
-        let remote = join(remote_dir, rel);
+        let (remote, path, size) = &files[idx];
+        let rel = remote.rsplit('/').next().unwrap_or(remote);
         let before = progress.done.load(std::sync::atomic::Ordering::Relaxed);
-        match upload_file(&mut ftp, path, &remote, *size, progress, control) {
+        match upload_file(&mut ftp, path, remote, *size, progress, control) {
             Ok(()) => {
                 idx += 1;
                 failures = 0;
