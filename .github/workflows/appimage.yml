@@ -1,0 +1,38 @@
+name: AppImage
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths: ["gui/**", ".github/workflows/appimage.yml"]
+  pull_request:
+    paths: ["gui/**", ".github/workflows/appimage.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    # The oldest supported Ubuntu: the AppImage runs on this glibc or newer.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: gui
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-x11-0 libxcb-xkb1 libgl1 file
+      - name: Test
+        run: cargo test --locked --manifest-path gui/Cargo.toml
+      - name: Build AppImage
+        run: gui/packaging/build-appimage.sh dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Xbox360Suite-AppImage
+          path: dist/*.AppImage
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.AppImage

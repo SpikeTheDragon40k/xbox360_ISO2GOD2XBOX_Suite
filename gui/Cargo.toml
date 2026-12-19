@@ -1,0 +1,27 @@
+[package]
+name = "xbox360-suite"
+version = "0.1.0"
+edition = "2024"
+description = "Convert Xbox 360 ISOs to Games on Demand and manage them on a modded console over FTP"
+license = "MIT"
+
+[dependencies]
+anyhow = "1"
+eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+egui = { version = "0.38", default-features = false, features = ["monochrome_emoji_fonts"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+iso2god = { git = "https://github.com/iliazeus/iso2god-rs", rev = "76207d7d7f89f551c7a5769560c0073e9ffe50e9" }
+rayon = "1"
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "pollster"] }
+serde = { version = "1", features = ["derive"] }
+suppaftp = { version = "13", default-features = false }
+toml = "0.9"
+ureq = "3"
+dirs = "6"
+jiff = "1"
+sha1 = "0.10"
+
+[profile.release]
+lto = true
+strip = true
+codegen-units = 1
