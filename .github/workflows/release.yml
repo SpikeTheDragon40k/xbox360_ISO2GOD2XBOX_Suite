@@ -1,0 +1,145 @@
+# Publishes a GitHub release with the AppImage, its .zsync update file, the
+# Bash scripts as a tarball, and SHA-256 checksums.
+#
+# Two ways to start it:
+#   - Actions > Release > Run workflow, enter the version (e.g. 0.2.0): the
+#     release and its tag v0.2.0 are created on the commit you run it from.
+#   - Push a tag: git tag v0.2.0 && git push origin v0.2.0
+# Either way the version must match gui/Cargo.toml. A version with a hyphen
+# (0.3.0-beta.1) is published as a pre-release.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, without the v (must match gui/Cargo.toml)"
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check the version
+        id: v
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="${INPUT_VERSION#v}"
+          fi
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::'$version' is not a version like 1.2.3 or 1.2.3-beta.1"
+            exit 1
+          fi
+          cargo_version="$(sed -n 's/^version = "\(.*\)"/\1/p' gui/Cargo.toml | head -1)"
+          if [[ "$version" != "$cargo_version" ]]; then
+            echo "::error::Releasing $version, but gui/Cargo.toml says $cargo_version. Bump it first."
+            exit 1
+          fi
+          tag="v$version"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release $tag already exists."
+            exit 1
+          fi
+          if [[ "$GITHUB_EVENT_NAME" != "push" ]] && git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+            echo "::error::Tag $tag already exists. Push it again to release it, or pick a new version."
+            exit 1
+          fi
+          prerelease=false
+          [[ "$version" == *-* ]] && prerelease=true
+          {
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "prerelease=$prerelease"
+          } >> "$GITHUB_OUTPUT"
+          echo "Releasing $tag (pre-release: $prerelease) from ${GITHUB_SHA::7}"
+
+  build:
+    needs: prepare
+    # The oldest supported Ubuntu: the AppImage runs on this glibc or newer.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: gui
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-x11-0 libxcb-xkb1 libgl1 file zsync
+      - name: Test
+        run: cargo test --locked --manifest-path gui/Cargo.toml
+      - name: Build the AppImage
+        env:
+          UPDATE_INFORMATION: gh-releases-zsync|${{ github.repository_owner }}|${{ github.event.repository.name }}|latest|Xbox360Suite-*-x86_64.AppImage.zsync
+        run: gui/packaging/build-appimage.sh dist
+      - name: Package the scripts
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          name="iso2god2xbox-scripts-$VERSION"
+          mkdir -p "stage/$name"
+          cp god2xbox.sh iso2god-all.sh xbox360-tui.sh .env.example README.md LICENSE "stage/$name/"
+          chmod 755 "stage/$name/"*.sh
+          tar -C stage --owner=0 --group=0 -czf "dist/$name.tar.gz" "$name"
+      - name: Checksums
+        working-directory: dist
+        run: |
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+          path: dist
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+        run: |
+          cat > notes.md <<EOF
+          ## Download
+
+          - **Desktop app:** \`Xbox360Suite-$VERSION-x86_64.AppImage\`. Make it executable and run it:
+            \`chmod +x Xbox360Suite-$VERSION-x86_64.AppImage && ./Xbox360Suite-$VERSION-x86_64.AppImage\`.
+            Runs on Ubuntu 22.04 or any distro of that age or newer. AppImageUpdate can update it in place.
+          - **Scripts:** \`iso2god2xbox-scripts-$VERSION.tar.gz\` holds \`iso2god-all.sh\`, \`god2xbox.sh\`, \`xbox360-tui.sh\` and \`.env.example\`.
+            They need iso2god-rs and lftp; see the README.
+          - \`SHA256SUMS\`: check your download with \`sha256sum --check --ignore-missing SHA256SUMS\`.
+
+          EOF
+          args=(--repo "$GITHUB_REPOSITORY" --title "Xbox 360 Suite $VERSION" --notes-file notes.md --generate-notes)
+          # From the Run workflow button the tag does not exist yet: create it on this commit.
+          args+=(--target "$GITHUB_SHA")
+          [[ "$PRERELEASE" == "true" ]] && args+=(--prerelease) || args+=(--latest)
+          gh release create "$TAG" "${args[@]}" dist/*
