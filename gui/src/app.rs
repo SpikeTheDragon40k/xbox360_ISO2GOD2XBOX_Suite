@@ -18,7 +18,10 @@ use crate::library::{Library, Row};
 use crate::progress::{human_bytes, human_duration};
 use crate::xbox;
 
+mod addons;
 mod art;
+mod saves;
+mod updates;
 
 const GREEN: Color32 = Color32::from_rgb(0x4c, 0xc2, 0x4c);
 const XBOX_GREEN: Color32 = Color32::from_rgb(0x10, 0x7c, 0x10);
@@ -30,6 +33,9 @@ enum Tab {
     Library,
     Queue,
     Art,
+    Updates,
+    Addons,
+    Saves,
     Console,
     Settings,
     Log,
@@ -48,6 +54,7 @@ enum LibView {
 enum FolderField {
     Iso,
     God,
+    Saves,
 }
 
 enum DialogResult {
@@ -55,6 +62,7 @@ enum DialogResult {
     Folder(FolderField, PathBuf),
     EnvFile(PathBuf),
     Download { remote: String, local: PathBuf },
+    AddPackages(Vec<PathBuf>),
     ArtFile { game: ArtGame, art: Art, path: PathBuf },
 }
 
@@ -71,6 +79,16 @@ enum Confirm {
         converts: Vec<PathBuf>,
         uploads: Vec<(PathBuf, String, String)>,
     },
+    RemoveUpdate {
+        title_id: String,
+        version: u32,
+        path: String,
+    },
+    RestoreSave {
+        backup: crate::saves::Backup,
+        profile: crate::saves::Profile,
+    },
+    DeleteBackup(crate::saves::Backup),
 }
 
 #[derive(Default)]
@@ -92,6 +110,13 @@ pub struct App {
     focus_filter: bool,
     aurora: Aurora,
     art: art::ArtUi,
+    updates: crate::updates::Updates,
+    tu: updates::UpdatesUi,
+    addons: addons::AddonsUi,
+    saves: crate::saves::Saves,
+    sv: saves::SavesUi,
+    /// Paths given on the command line ("Open with"), handled like a drop.
+    opened: Vec<PathBuf>,
     discover: Arc<Mutex<Discover>>,
     show_discover: bool,
     conn_test: Arc<Mutex<Option<Result<String, String>>>>,
@@ -138,6 +163,16 @@ impl App {
             focus_filter: false,
             aurora: Aurora::default(),
             art: art::ArtUi::default(),
+            updates: Default::default(),
+            tu: Default::default(),
+            addons: Default::default(),
+            saves: Default::default(),
+            sv: Default::default(),
+            opened: std::env::args_os()
+                .skip(1)
+                .map(PathBuf::from)
+                .filter(|p| p.exists())
+                .collect(),
             discover: Arc::default(),
             show_discover: false,
             conn_test: Arc::default(),
@@ -245,13 +280,16 @@ impl App {
     }
 
     /// Queue whatever was dropped: ISOs to convert, GOD folders to upload.
-    fn handle_paths(&mut self, paths: Vec<PathBuf>) {
+    fn handle_paths(&mut self, paths: Vec<PathBuf>, ctx: &egui::Context) {
         let upload = self.cfg().upload_after_convert;
         let (mut isos, mut gods) = (0, 0);
+        let mut pkgs = Vec::new();
         for p in paths {
             if p.is_file() && convert::is_iso(&p) {
                 self.queue.add_convert(p, upload);
                 isos += 1;
+            } else if p.is_file() && crate::packages::sniff(&p) {
+                pkgs.push(p);
             } else if p.is_dir() {
                 let name = p
                     .file_name()
@@ -266,14 +304,28 @@ impl App {
                     self.queue.add_convert(iso, upload);
                     isos += 1;
                 }
+                let before = isos + gods;
                 for g in convert::scan_god_dir(&p) {
                     self.queue.add_upload(g.path, g.name.unwrap_or_default(), g.title_id);
                     gods += 1;
                 }
+                if isos + gods == before && crate::packages::scan(&p).iter().any(|r| r.is_ok()) {
+                    pkgs.push(p);
+                }
             }
         }
+        if !pkgs.is_empty() {
+            // Packages are only listed for review; the user presses Install.
+            self.add_packages(pkgs, ctx);
+            if isos + gods > 0 {
+                self.notify(format!(
+                    "Queued {isos} ISO(s) to convert and {gods} game(s) to upload. Packages are waiting on the DLC & add-ons page."
+                ));
+            }
+            return;
+        }
         if isos + gods == 0 {
-            self.notify("Nothing to do: drop .iso files, a folder of ISOs, or GOD (Title ID) folders.");
+            self.notify("Nothing to do: drop .iso files, GOD (Title ID) folders, DLC or other packages.");
         } else {
             self.notify(format!("Queued {isos} ISO(s) to convert and {gods} game(s) to upload."));
             self.tab = Tab::Queue;
@@ -591,7 +643,7 @@ impl App {
             if ui.button("🗑 Clear finished").clicked() {
                 self.queue.remove_finished();
             }
-            ui.weak("Tip: drop .iso files or GOD folders anywhere on the window to queue them.");
+            ui.weak("Tip: drop .iso files, GOD folders or DLC anywhere on the window.");
         });
         ui.separator();
 
@@ -858,6 +910,12 @@ impl App {
                     pick = Some((FolderField::God, d.god_dir()));
                 }
                 ui.end_row();
+                ui.label("Save backups");
+                ui.add_sized([420.0, 22.0], egui::TextEdit::singleline(&mut d.saves_dir));
+                if ui.button("Browse…").clicked() {
+                    pick = Some((FolderField::Saves, d.saves_dir()));
+                }
+                ui.end_row();
             });
 
             ui.add_space(10.0);
@@ -1051,15 +1109,51 @@ impl App {
                     }
                     format!("This will {}.", parts.join(" and "))
                 }),
+                Confirm::RemoveUpdate { version, path, .. } => (
+                    "Remove the title update?",
+                    format!("Delete title update {version} ({path}) from the console? You can install it again later."),
+                ),
+                Confirm::RestoreSave { backup, profile } => (
+                    "Restore these saves?",
+                    format!(
+                        "Copy the backup of {} from {} to {} on the Xbox? Save files with the same names there are replaced; other saves are left alone.",
+                        if backup.m.game.is_empty() {
+                            &backup.m.title_id
+                        } else {
+                            &backup.m.game
+                        },
+                        backup.m.created,
+                        profile.label()
+                    ),
+                ),
+                Confirm::DeleteBackup(b) => (
+                    "Delete this backup?",
+                    format!(
+                        "Permanently delete the backup of {} from {}?",
+                        if b.m.game.is_empty() { &b.m.title_id } else { &b.m.game },
+                        b.m.created
+                    ),
+                ),
+            };
+            let has_saves_now = match c {
+                Confirm::RestoreSave { backup, profile } => {
+                    profile.games.iter().any(|g| g.title_id == backup.m.title_id)
+                }
+                _ => false,
             };
             let (yes_label, yes_color) = match c {
                 Confirm::SendAll { .. } => ("Send", GREEN),
+                Confirm::RemoveUpdate { .. } => ("Remove", RED),
+                Confirm::RestoreSave { .. } => ("Restore", AMBER),
                 _ => ("Delete", RED),
             };
             let mut decision = None;
             egui::Modal::new(egui::Id::unique("confirm")).show(ctx, |ui| {
                 ui.heading(title);
                 ui.label(body);
+                if has_saves_now {
+                    ui.checkbox(&mut self.sv.safety, "Back up the saves on the Xbox first");
+                }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if ui.button(RichText::new(yes_label).color(yes_color)).clicked() {
@@ -1090,6 +1184,21 @@ impl App {
                                 dirty.store(true, Ordering::Relaxed);
                                 ctx2.request_repaint();
                             });
+                        }
+                        Confirm::RemoveUpdate {
+                            title_id,
+                            version,
+                            path,
+                        } => {
+                            self.updates.remove(&cfg, ctx, title_id, version, path);
+                        }
+                        Confirm::RestoreSave { backup, profile } => {
+                            self.saves.restore(&cfg, ctx, backup, profile, self.sv.safety);
+                        }
+                        Confirm::DeleteBackup(b) => {
+                            if let Err(e) = self.saves.delete_backup(&cfg, &b) {
+                                self.notify(format!("{e:#}"));
+                            }
                         }
                         Confirm::SendAll { converts, uploads } => {
                             for (path, name, tid) in uploads {
@@ -1209,7 +1318,7 @@ impl App {
                     badge(waiting).map(|b| (b, if active > 0 { GREEN } else { AMBER }))
                 };
                 #[allow(clippy::type_complexity)]
-                let items: [(Tab, &str, &str, Option<(String, Color32)>, &str); 6] = [
+                let items: [(Tab, &str, &str, Option<(String, Color32)>, &str); 9] = [
                     (
                         Tab::Library,
                         "📚",
@@ -1225,9 +1334,18 @@ impl App {
                         badge(art_games).map(|b| (b, Color32::GRAY)),
                         "Ctrl+3",
                     ),
-                    (Tab::Console, "📁", "Xbox files", None, "Ctrl+4"),
-                    (Tab::Settings, "⚙", "Settings", None, "Ctrl+5"),
-                    (Tab::Log, "📜", "Log", None, "Ctrl+6"),
+                    (Tab::Updates, "⬇", "Title updates", None, "Ctrl+4"),
+                    (
+                        Tab::Addons,
+                        "📦",
+                        "DLC & add-ons",
+                        badge(self.addons.items.len()).map(|b| (b, Color32::GRAY)),
+                        "Ctrl+5",
+                    ),
+                    (Tab::Saves, "💾", "Saves", None, "Ctrl+6"),
+                    (Tab::Console, "📁", "Xbox files", None, "Ctrl+7"),
+                    (Tab::Settings, "⚙", "Settings", None, "Ctrl+8"),
+                    (Tab::Log, "📜", "Log", None, "Ctrl+9"),
                 ];
                 for (tab, icon, label, badge, keys) in items {
                     if nav_item(ui, self.tab == tab, icon, label, badge)
@@ -1295,9 +1413,11 @@ impl App {
         let results: Vec<DialogResult> = std::mem::take(&mut *self.dialogs.lock().unwrap());
         for r in results {
             match r {
-                DialogResult::AddIsos(v) => self.handle_paths(v),
+                DialogResult::AddIsos(v) => self.handle_paths(v, ctx),
+                DialogResult::AddPackages(v) => self.add_packages(v, ctx),
                 DialogResult::Folder(FolderField::Iso, p) => self.draft.iso_dir = p.display().to_string(),
                 DialogResult::Folder(FolderField::God, p) => self.draft.god_dir = p.display().to_string(),
+                DialogResult::Folder(FolderField::Saves, p) => self.draft.saves_dir = p.display().to_string(),
                 DialogResult::EnvFile(p) => match self.draft.import_env(&p) {
                     Ok(()) => self.notify("Imported. Review the settings, then Save."),
                     Err(e) => self.notify(format!("Could not read {}: {e}", p.display())),
@@ -1325,9 +1445,11 @@ impl eframe::App for App {
         }
 
         // Drag and drop.
-        let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
+        let mut dropped: Vec<PathBuf> =
+            ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
+        dropped.append(&mut self.opened);
         if !dropped.is_empty() {
-            self.handle_paths(dropped);
+            self.handle_paths(dropped, &ctx);
         }
         let hovering = ctx.input(|i| !i.raw.hovered_files.is_empty());
 
@@ -1345,9 +1467,12 @@ impl eframe::App for App {
                 (egui::Key::Num1, Tab::Library),
                 (egui::Key::Num2, Tab::Queue),
                 (egui::Key::Num3, Tab::Art),
-                (egui::Key::Num4, Tab::Console),
-                (egui::Key::Num5, Tab::Settings),
-                (egui::Key::Num6, Tab::Log),
+                (egui::Key::Num4, Tab::Updates),
+                (egui::Key::Num5, Tab::Addons),
+                (egui::Key::Num6, Tab::Saves),
+                (egui::Key::Num7, Tab::Console),
+                (egui::Key::Num8, Tab::Settings),
+                (egui::Key::Num9, Tab::Log),
             ] {
                 if i.consume_key(egui::Modifiers::COMMAND, key) {
                     self.tab = tab;
@@ -1358,7 +1483,19 @@ impl eframe::App for App {
             let cfg = self.cfg();
             match self.tab {
                 Tab::Art => self.aurora.refresh(&cfg, &ctx),
+                Tab::Updates => {
+                    if let Some(t) = self.tu.selected.clone() {
+                        self.updates.check(&cfg, &ctx, t);
+                    }
+                }
                 Tab::Console => self.console.go(&cfg, self.console.path(), &ctx),
+                Tab::Addons => self.addons.check(&cfg, &ctx),
+                Tab::Saves => {
+                    self.saves.reload_backups(&cfg);
+                    if !cfg.xbox_host.trim().is_empty() {
+                        self.saves.scan(&cfg, &ctx);
+                    }
+                }
                 _ => self.refresh_library(&ctx, true),
             }
         }
@@ -1407,6 +1544,9 @@ impl eframe::App for App {
             Tab::Library => self.library_tab(ui),
             Tab::Queue => self.queue_tab(ui),
             Tab::Art => self.art_tab(ui),
+            Tab::Updates => self.updates_tab(ui),
+            Tab::Addons => self.addons_tab(ui),
+            Tab::Saves => self.saves_tab(ui),
             Tab::Console => self.console_tab(ui),
             Tab::Settings => self.settings_tab(ui),
             Tab::Log => self.log_tab(ui),

@@ -22,6 +22,16 @@ pub struct Row {
     pub iso_error: Option<String>,
     pub god: Option<GodGame>,
     pub on_console: bool,
+    /// Media IDs of the local copies (ISOs and converted games), 8 hex digits.
+    pub media_ids: Vec<String>,
+}
+
+impl Row {
+    fn add_media(&mut self, m: String) {
+        if !self.media_ids.contains(&m) {
+            self.media_ids.push(m);
+        }
+    }
 }
 
 #[derive(Clone, Default)]
@@ -96,6 +106,9 @@ fn scan(
                     row.name = iso.file_stem().unwrap().to_string_lossy().to_string();
                 }
                 row.isos.push((iso, size));
+                if info.media_id != 0 {
+                    row.add_media(format!("{:08X}", info.media_id));
+                }
             }
             Err(e) => {
                 let name = iso.file_name().unwrap().to_string_lossy().to_string();
@@ -121,6 +134,9 @@ fn scan(
         });
         if let Some(n) = &g.name {
             row.name = n.clone();
+        }
+        if let Some(m) = &g.media_id {
+            row.add_media(m.clone());
         }
         row.god = Some(g);
     }

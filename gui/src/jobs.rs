@@ -37,6 +37,8 @@ pub struct Job {
     pub iso: Option<PathBuf>,
     /// The `<god_dir>/<TitleID>` folder, once converted.
     pub god: Option<PathBuf>,
+    /// A DLC or other content package to install.
+    pub package: Option<crate::packages::Package>,
     pub upload: bool,
     pub stage: Stage,
     pub running: bool,
@@ -120,7 +122,10 @@ impl Queue {
         let stage = if iso.is_some() { Stage::Convert } else { Stage::Upload };
         let mut jobs = self.jobs.lock().unwrap();
         // Don't queue the same thing twice.
-        if jobs.iter().any(|j| !j.stage.finished() && j.iso == iso && j.god == god) {
+        if jobs
+            .iter()
+            .any(|j| !j.stage.finished() && j.package.is_none() && j.iso == iso && j.god == god)
+        {
             return;
         }
         jobs.push(Job {
@@ -129,6 +134,7 @@ impl Queue {
             title_id,
             iso,
             god,
+            package: None,
             upload,
             stage,
             running: false,
@@ -149,10 +155,37 @@ impl Queue {
         self.add(title, Some(title_id), None, Some(god), true);
     }
 
+    pub fn add_package(&self, pkg: crate::packages::Package) {
+        let mut jobs = self.jobs.lock().unwrap();
+        if jobs
+            .iter()
+            .any(|j| !j.stage.finished() && j.package.as_ref().is_some_and(|p| p.path == pkg.path))
+        {
+            return;
+        }
+        jobs.push(Job {
+            id: self.next_id.fetch_add(1, Ordering::Relaxed),
+            title: format!("{} ({})", pkg.name(), crate::packages::type_name(pkg.content_type)),
+            title_id: Some(pkg.title_id.clone()),
+            iso: None,
+            god: None,
+            package: Some(pkg),
+            upload: true,
+            stage: Stage::Upload,
+            running: false,
+            progress: Arc::default(),
+            control: Arc::default(),
+        });
+    }
+
     pub fn retry(&self, id: u64) {
         let mut jobs = self.jobs.lock().unwrap();
         if let Some(j) = jobs.iter_mut().find(|j| j.id == id && !j.running) {
-            j.stage = if j.god.is_some() { Stage::Upload } else { Stage::Convert };
+            j.stage = if j.god.is_some() || j.package.is_some() {
+                Stage::Upload
+            } else {
+                Stage::Convert
+            };
             j.control = Arc::default();
             j.progress = Arc::default();
         }
@@ -211,13 +244,14 @@ impl Queue {
                             j.id,
                             j.iso.clone(),
                             j.god.clone(),
+                            j.package.clone(),
                             j.title.clone(),
                             j.progress.clone(),
                             j.control.clone(),
                         )
                     })
             };
-            let Some((id, iso, god, title, progress, control)) = claimed else {
+            let Some((id, iso, god, package, title, progress, control)) = claimed else {
                 continue;
             };
             let cfg = self.config.lock().unwrap().clone();
@@ -226,7 +260,10 @@ impl Queue {
             // A panic must fail the job, not kill the worker and hang the queue.
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match stage {
                 Stage::Convert => self.run_convert(id, iso.unwrap(), &cfg, &progress, &control),
-                _ => self.run_upload(god.unwrap(), &title, &cfg, &progress, &control),
+                _ => match package {
+                    Some(p) => self.run_package(&p, &cfg, &progress, &control),
+                    None => self.run_upload(god.unwrap(), &title, &cfg, &progress, &control),
+                },
             }))
             .unwrap_or_else(|p| {
                 let msg = p
@@ -314,6 +351,32 @@ impl Queue {
                 Err(e) => self.log.push(format!("Could not delete {}: {e}", iso.display())),
             }
         }
+        Ok(())
+    }
+
+    fn run_package(
+        &self,
+        pkg: &crate::packages::Package,
+        cfg: &Config,
+        progress: &Progress,
+        control: &Control,
+    ) -> anyhow::Result<()> {
+        if let Some(p) = pkg.problem() {
+            anyhow::bail!(p);
+        }
+        let files = pkg.files(cfg);
+        let remote = pkg.remote_path(cfg);
+        self.log.push(format!(
+            "Installing {} ({}, {}) [{}] to {}:{remote}",
+            pkg.name(),
+            crate::packages::type_name(pkg.content_type),
+            human_bytes(pkg.size),
+            pkg.title_id,
+            cfg.xbox_host
+        ));
+        let log = self.log.clone();
+        xbox::upload_files(cfg, &files, progress, control, &move |m| log.push(m))?;
+        self.log.push(format!("Installed {}", pkg.name()));
         Ok(())
     }
 

@@ -37,6 +37,8 @@ pub struct Config {
     /// Embed the downloaded icon into the GOD header when converting,
     /// so the dashboard shows it.
     pub embed_icon: bool,
+    /// Where save backups are kept.
+    pub saves_dir: String,
 }
 
 impl Default for Config {
@@ -60,6 +62,7 @@ impl Default for Config {
             remote_path: "/Hdd1/Content/0000000000000000".into(),
             fetch_covers: true,
             embed_icon: true,
+            saves_dir: home.join("xbox360").join("saves").display().to_string(),
         }
     }
 }
@@ -93,6 +96,9 @@ impl Config {
     }
     pub fn god_dir(&self) -> PathBuf {
         expand_tilde(&self.god_dir)
+    }
+    pub fn saves_dir(&self) -> PathBuf {
+        expand_tilde(&self.saves_dir)
     }
     /// Remote base path, always starting with `/` and without a trailing `/`.
     pub fn remote_base(&self) -> String {

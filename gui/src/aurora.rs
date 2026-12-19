@@ -558,7 +558,11 @@ mod tests {
         // An odd-sized photo, like a scan someone drops in.
         let img = RgbaImage::from_pixel(1234, 777, image::Rgba([200, 30, 30, 255]));
         let mut file = AssetFile::new();
-        for (art, size) in [(Art::Cover, (900, 600)), (Art::Icon, (64, 64)), (Art::Banner, (420, 95))] {
+        for (art, size) in [
+            (Art::Cover, (900, 600)),
+            (Art::Icon, (64, 64)),
+            (Art::Banner, (420, 95)),
+        ] {
             let tex = encode_art(img.clone(), art).unwrap();
             let back = aurora_asset::decode(&tex).unwrap();
             assert_eq!(back.dimensions(), size, "{art:?}");

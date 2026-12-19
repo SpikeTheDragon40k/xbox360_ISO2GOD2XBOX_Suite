@@ -47,7 +47,30 @@ is built in (it uses iso2god-rs as a library) and so is the FTP client.
   written as Aurora `.asset` files straight to the console, so there's no
   Windows tool in the loop. Aurora must be running, with its FTP server on.
 
-Keyboard: `Ctrl+1`–`Ctrl+6` switch pages, `Ctrl+F` filters the library, `F5`
+- **Title updates:** pick a game to see its updates on XboxUnity, matched to
+  your exact release of it (its Media ID, read from the ISO, the converted
+  game or the console). **Install** downloads the update and puts it where
+  the console looks for it: `TU_…` files in `Hdd1/Cache`, `tu…` files in the
+  game's `000B0000` folder. The page shows which update is installed, and
+  **Remove** takes it off again.
+
+- **DLC & add-ons:** add DLC, Arcade games, themes, gamer pictures, avatar
+  items or demos (files, a folder of them, or drop them on the window). The
+  page reads each package and shows what it is, which game it belongs to and
+  where it will go (`Content/0000000000000000/<Title ID>/<type>/`), and
+  **Check the Xbox** shows which are already there. Nothing is installed
+  until you press **Install selected**. Saves, profiles and converted games
+  are refused with a note saying why.
+
+- **Saves:** **Scan the Xbox** lists each profile (by gamertag) and the games
+  it has saves for. Tick games and press **Back up**: their saves are copied
+  to `~/xbox360/saves/<gamertag>/<Title ID> <game>/<date and time>/` (the
+  folder can be changed in Settings), so every backup is kept. **Restore**
+  puts a backup back on the same profile, after asking, and can back up
+  what's on the console first. Saves are tied to their profile, so they are
+  only restored to the profile they came from.
+
+Keyboard: `Ctrl+1`–`Ctrl+9` switch pages, `Ctrl+F` filters the library, `F5`
 refreshes the current page.
 
 Settings live in `~/.config/xbox360-suite/config.toml` (mode 600). On first

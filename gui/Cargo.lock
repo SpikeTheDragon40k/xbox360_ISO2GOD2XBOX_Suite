@@ -3856,6 +3856,7 @@ dependencies = [
  "rayon",
  "rfd",
  "serde",
+ "serde_json",
  "sha1",
  "suppaftp 13.1.0",
  "toml",

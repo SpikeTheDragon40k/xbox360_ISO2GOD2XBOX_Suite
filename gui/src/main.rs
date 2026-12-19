@@ -10,7 +10,10 @@ mod covers;
 mod discovery;
 mod jobs;
 mod library;
+mod packages;
 mod progress;
+mod saves;
+mod updates;
 mod xbox;
 
 use eframe::egui;
