@@ -2,6 +2,7 @@
 //! on a modded console over FTP.
 
 mod app;
+mod aurora;
 mod config;
 mod console;
 mod convert;

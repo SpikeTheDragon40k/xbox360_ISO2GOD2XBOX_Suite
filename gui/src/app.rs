@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use eframe::egui::{self, Color32, RichText};
 
+use crate::aurora::{Art, ArtGame, Aurora, ImageSource};
 use crate::config::{self, Config};
 use crate::console::{Console, Op};
 use crate::convert;
@@ -17,6 +18,8 @@ use crate::library::{Library, Row};
 use crate::progress::{human_bytes, human_duration};
 use crate::xbox;
 
+mod art;
+
 const GREEN: Color32 = Color32::from_rgb(0x4c, 0xc2, 0x4c);
 const XBOX_GREEN: Color32 = Color32::from_rgb(0x10, 0x7c, 0x10);
 const RED: Color32 = Color32::from_rgb(0xe0, 0x5a, 0x4f);
@@ -26,9 +29,19 @@ const AMBER: Color32 = Color32::from_rgb(0xe8, 0xb0, 0x3a);
 enum Tab {
     Library,
     Queue,
+    Art,
     Console,
     Settings,
     Log,
+}
+
+/// Which games the library shows.
+#[derive(PartialEq, Clone, Copy)]
+enum LibView {
+    All,
+    NotConverted,
+    NotOnXbox,
+    OnXbox,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -42,11 +55,22 @@ enum DialogResult {
     Folder(FolderField, PathBuf),
     EnvFile(PathBuf),
     Download { remote: String, local: PathBuf },
+    ArtFile { game: ArtGame, art: Art, path: PathBuf },
 }
 
 enum Confirm {
-    DeleteRemote { path: String, is_dir: bool },
-    DeleteLocal { path: PathBuf, what: String },
+    DeleteRemote {
+        path: String,
+        is_dir: bool,
+    },
+    DeleteLocal {
+        path: PathBuf,
+        what: String,
+    },
+    SendAll {
+        converts: Vec<PathBuf>,
+        uploads: Vec<(PathBuf, String, String)>,
+    },
 }
 
 #[derive(Default)]
@@ -64,7 +88,10 @@ pub struct App {
     console: Console,
     covers: Covers,
     filter: String,
-    only_pending: bool,
+    view: LibView,
+    focus_filter: bool,
+    aurora: Aurora,
+    art: art::ArtUi,
     discover: Arc<Mutex<Discover>>,
     show_discover: bool,
     conn_test: Arc<Mutex<Option<Result<String, String>>>>,
@@ -75,6 +102,7 @@ pub struct App {
     dialogs: Arc<Mutex<Vec<DialogResult>>>,
     toast: Option<(String, Instant)>,
     first_run: bool,
+    logo: egui::TextureHandle,
 }
 
 impl App {
@@ -106,7 +134,10 @@ impl App {
             console,
             covers: Covers::new(ctx),
             filter: String::new(),
-            only_pending: false,
+            view: LibView::All,
+            focus_filter: false,
+            aurora: Aurora::default(),
+            art: art::ArtUi::default(),
             discover: Arc::default(),
             show_discover: false,
             conn_test: Arc::default(),
@@ -117,6 +148,16 @@ impl App {
             dialogs: Arc::default(),
             toast: None,
             first_run,
+            logo: {
+                let img = image::load_from_memory(include_bytes!("../assets/icon-256.png"))
+                    .expect("bundled icon")
+                    .to_rgba8();
+                let ci = egui::ColorImage::from_rgba_unmultiplied(
+                    [img.width() as usize, img.height() as usize],
+                    img.as_raw(),
+                );
+                cc.egui_ctx.load_texture("logo", ci, egui::TextureOptions::LINEAR)
+            },
         }
     }
 
@@ -267,12 +308,14 @@ impl App {
                 ui.weak("Scanning…");
             }
             ui.separator();
-            ui.add(
+            let resp = ui.add(
                 egui::TextEdit::singleline(&mut self.filter)
-                    .hint_text("🔍 Filter by name or Title ID")
-                    .desired_width(220.0),
+                    .hint_text("🔍 Filter by name or Title ID  (Ctrl+F)")
+                    .desired_width(240.0),
             );
-            ui.checkbox(&mut self.only_pending, "Only games not on the Xbox");
+            if std::mem::take(&mut self.focus_filter) {
+                resp.request_focus();
+            }
         });
 
         let to_convert: Vec<&Row> = snap
@@ -282,12 +325,16 @@ impl App {
             .collect();
         let to_upload: Vec<&Row> = snap.rows.iter().filter(|r| r.god.is_some() && !r.on_console).collect();
         ui.horizontal(|ui| {
-            ui.weak(format!(
-                "ISOs: {}   ·   Converted: {}   ·   On Xbox: {}",
-                snap.rows.iter().filter(|r| !r.isos.is_empty()).count(),
-                snap.rows.iter().filter(|r| r.god.is_some()).count(),
-                snap.rows.iter().filter(|r| r.on_console).count()
-            ));
+            let count = |v: LibView| snap.rows.iter().filter(|r| v.shows(r)).count();
+            for (v, label) in [
+                (LibView::All, "All"),
+                (LibView::NotConverted, "Not converted"),
+                (LibView::NotOnXbox, "Not on Xbox"),
+                (LibView::OnXbox, "On Xbox"),
+            ] {
+                let text = format!("{label}  {}", count(v));
+                ui.selectable_value(&mut self.view, v, text);
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let n = to_convert.len() + to_upload.len();
                 if ui
@@ -300,15 +347,19 @@ impl App {
                     )
                     .clicked()
                 {
-                    for r in &to_upload {
-                        let g = r.god.as_ref().unwrap();
-                        self.queue
-                            .add_upload(g.path.clone(), r.name.clone(), g.title_id.clone());
-                    }
-                    for r in &to_convert {
-                        self.queue.add_convert(r.isos[0].0.clone(), true);
-                    }
-                    self.tab = Tab::Queue;
+                    self.confirm = Some(Confirm::SendAll {
+                        converts: to_convert
+                            .iter()
+                            .flat_map(|r| r.isos.iter().map(|i| i.0.clone()))
+                            .collect(),
+                        uploads: to_upload
+                            .iter()
+                            .map(|r| {
+                                let g = r.god.as_ref().unwrap();
+                                (g.path.clone(), r.name.clone(), g.title_id.clone())
+                            })
+                            .collect(),
+                    });
                 }
             });
         });
@@ -316,19 +367,20 @@ impl App {
         if let Some(e) = &snap.console_error {
             ui.colored_label(AMBER, format!("⚠ Couldn't read the console: {e}"));
         } else if cfg.xbox_host.trim().is_empty() {
-            ui.colored_label(AMBER, "⚠ No Xbox address set. Use Discover (top right) or Settings.");
+            ui.colored_label(AMBER, "⚠ No Xbox address set. Use Discover (bottom left) or Settings.");
         }
         ui.separator();
 
         if snap.rows.is_empty() && !self.library.is_scanning() {
-            ui.add_space(40.0);
-            ui.vertical_centered(|ui| {
-                ui.heading("No games yet");
-                ui.label(format!(
-                    "Put .iso files in {} or drag them onto this window.",
+            empty_state(
+                ui,
+                "💿",
+                "No games yet",
+                &format!(
+                    "Drag .iso files onto this window, use Add ISOs, or put them in {}.",
                     cfg.iso_dir().display()
-                ));
-            });
+                ),
+            );
             return;
         }
 
@@ -336,7 +388,7 @@ impl App {
         let rows: Vec<Row> = snap
             .rows
             .into_iter()
-            .filter(|r| !self.only_pending || !r.on_console)
+            .filter(|r| self.view.shows(r))
             .filter(|r| {
                 filter.is_empty()
                     || r.name.to_lowercase().contains(&filter)
@@ -545,11 +597,12 @@ impl App {
 
         let jobs = self.queue.jobs.lock().unwrap();
         if jobs.is_empty() {
-            ui.add_space(40.0);
-            ui.vertical_centered(|ui| {
-                ui.heading("The queue is empty");
-                ui.label("Pick games in the Library, or drop ISOs here.");
-            });
+            empty_state(
+                ui,
+                "⏳",
+                "The queue is empty",
+                "Pick games in the Library, or drop ISOs and GOD folders anywhere on the window.",
+            );
             return;
         }
         #[derive(Clone)]
@@ -988,6 +1041,20 @@ impl App {
                     format!("Permanently delete {path} from the console?"),
                 ),
                 Confirm::DeleteLocal { what, .. } => ("Delete?", format!("Permanently delete {what}?")),
+                Confirm::SendAll { converts, uploads } => ("Send everything new to the Xbox?", {
+                    let mut parts = Vec::new();
+                    if !converts.is_empty() {
+                        parts.push(format!("convert and upload {} ISO(s)", converts.len()));
+                    }
+                    if !uploads.is_empty() {
+                        parts.push(format!("upload {} converted game(s)", uploads.len()));
+                    }
+                    format!("This will {}.", parts.join(" and "))
+                }),
+            };
+            let (yes_label, yes_color) = match c {
+                Confirm::SendAll { .. } => ("Send", GREEN),
+                _ => ("Delete", RED),
             };
             let mut decision = None;
             egui::Modal::new(egui::Id::unique("confirm")).show(ctx, |ui| {
@@ -995,7 +1062,7 @@ impl App {
                 ui.label(body);
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    if ui.button(RichText::new("Delete").color(RED)).clicked() {
+                    if ui.button(RichText::new(yes_label).color(yes_color)).clicked() {
                         decision = Some(true);
                     }
                     if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -1023,6 +1090,15 @@ impl App {
                                 dirty.store(true, Ordering::Relaxed);
                                 ctx2.request_repaint();
                             });
+                        }
+                        Confirm::SendAll { converts, uploads } => {
+                            for (path, name, tid) in uploads {
+                                self.queue.add_upload(path, name, tid);
+                            }
+                            for p in converts {
+                                self.queue.add_convert(p, true);
+                            }
+                            self.tab = Tab::Queue;
                         }
                         Confirm::DeleteLocal { path, what } => {
                             let r = if path.is_dir() {
@@ -1094,6 +1170,127 @@ impl App {
         }
     }
 
+    fn sidebar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let (active, waiting, failed) = {
+            let jobs = self.queue.jobs.lock().unwrap();
+            (
+                jobs.iter().filter(|j| j.running).count(),
+                jobs.iter().filter(|j| !j.stage.finished()).count(),
+                jobs.iter().filter(|j| matches!(j.stage, Stage::Failed(_))).count(),
+            )
+        };
+        let snap = self.library.data.lock().unwrap().clone();
+        let art_games = self.aurora.state.lock().unwrap().games.len();
+        let cfg = self.cfg();
+
+        egui::Panel::left("nav")
+            .resizable(false)
+            .exact_size(200.0)
+            .frame(
+                egui::Frame::new()
+                    .fill(Color32::from_gray(22))
+                    .inner_margin(egui::Margin::symmetric(10, 12)),
+            )
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.add(egui::Image::from_texture(&self.logo).fit_to_exact_size(egui::vec2(30.0, 30.0)));
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.label(RichText::new("Xbox 360").strong().size(15.0).color(GREEN));
+                        ui.label(RichText::new("Suite").size(12.0).weak());
+                    });
+                });
+                ui.add_space(16.0);
+
+                let badge = |n: usize| (n > 0).then(|| n.to_string());
+                let queue_badge = if failed > 0 && waiting == 0 {
+                    Some((format!("{failed} failed"), RED))
+                } else {
+                    badge(waiting).map(|b| (b, if active > 0 { GREEN } else { AMBER }))
+                };
+                #[allow(clippy::type_complexity)]
+                let items: [(Tab, &str, &str, Option<(String, Color32)>, &str); 6] = [
+                    (
+                        Tab::Library,
+                        "📚",
+                        "Library",
+                        badge(snap.rows.len()).map(|b| (b, Color32::GRAY)),
+                        "Ctrl+1",
+                    ),
+                    (Tab::Queue, "⏳", "Queue", queue_badge, "Ctrl+2"),
+                    (
+                        Tab::Art,
+                        "🎨",
+                        "Aurora art",
+                        badge(art_games).map(|b| (b, Color32::GRAY)),
+                        "Ctrl+3",
+                    ),
+                    (Tab::Console, "📁", "Xbox files", None, "Ctrl+4"),
+                    (Tab::Settings, "⚙", "Settings", None, "Ctrl+5"),
+                    (Tab::Log, "📜", "Log", None, "Ctrl+6"),
+                ];
+                for (tab, icon, label, badge, keys) in items {
+                    if nav_item(ui, self.tab == tab, icon, label, badge)
+                        .on_hover_text(keys)
+                        .clicked()
+                    {
+                        self.tab = tab;
+                    }
+                }
+
+                ui.add_space((ui.available_height() - 98.0).max(8.0));
+                ui.scope(|ui| {
+                    let (dot, state, tip) = if cfg.xbox_host.trim().is_empty() {
+                        (AMBER, "Not set up", "No Xbox address set".to_string())
+                    } else if let Some(e) = &snap.console_error {
+                        (RED, "Can't connect", e.clone())
+                    } else if snap.console_checked {
+                        (GREEN, "Connected", "The console answered".to_string())
+                    } else {
+                        (
+                            ui.visuals().weak_text_color(),
+                            "Checking…",
+                            "Not checked yet".to_string(),
+                        )
+                    };
+                    egui::Frame::new()
+                        .fill(Color32::from_gray(30))
+                        .corner_radius(6.0)
+                        .inner_margin(8)
+                        .show(ui, |ui| {
+                            ui.vertical(|ui| {
+                                ui.set_width(ui.available_width());
+                                ui.horizontal(|ui| {
+                                    let (rect, _) =
+                                        ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
+                                    ui.painter().circle_filled(rect.center(), 4.5, dot);
+                                    ui.label(RichText::new("Xbox").strong());
+                                    ui.weak(state);
+                                })
+                                .response
+                                .on_hover_text(tip);
+                                ui.label(
+                                    RichText::new(if cfg.xbox_host.trim().is_empty() {
+                                        "—"
+                                    } else {
+                                        cfg.xbox_host.as_str()
+                                    })
+                                    .monospace(),
+                                );
+                                if ui
+                                    .add_sized([ui.available_width(), 22.0], egui::Button::new("🔍 Discover"))
+                                    .on_hover_text("Find the Xbox on your network")
+                                    .clicked()
+                                {
+                                    self.show_discover = true;
+                                    self.start_discover(ctx);
+                                }
+                            })
+                        });
+                });
+            });
+    }
+
     fn drain_dialogs(&mut self, ctx: &egui::Context) {
         let results: Vec<DialogResult> = std::mem::take(&mut *self.dialogs.lock().unwrap());
         for r in results {
@@ -1108,6 +1305,10 @@ impl App {
                 DialogResult::Download { remote, local } => {
                     let cfg = self.cfg();
                     self.console.run(&cfg, Op::Download { remote, local }, ctx);
+                }
+                DialogResult::ArtFile { game, art, path } => {
+                    let cfg = self.cfg();
+                    self.aurora.apply(&cfg, ctx, game, art, ImageSource::File(path));
                 }
             }
         }
@@ -1130,69 +1331,39 @@ impl eframe::App for App {
         }
         let hovering = ctx.input(|i| !i.raw.hovered_files.is_empty());
 
-        egui::Panel::top("top").show(ui, |ui| {
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("Xbox 360 Suite").heading().color(GREEN).strong());
-                ui.separator();
-                let running = self
-                    .queue
-                    .jobs
-                    .lock()
-                    .unwrap()
-                    .iter()
-                    .filter(|j| !j.stage.finished())
-                    .count();
-                let queue_label = if running > 0 {
-                    format!("Queue ({running})")
-                } else {
-                    "Queue".into()
-                };
-                for (t, label) in [
-                    (Tab::Library, "Library".to_string()),
-                    (Tab::Queue, queue_label),
-                    (Tab::Console, "Xbox files".to_string()),
-                    (Tab::Settings, "Settings".to_string()),
-                    (Tab::Log, "Log".to_string()),
-                ] {
-                    ui.selectable_value(&mut self.tab, t, RichText::new(label).size(15.0));
+        // Keyboard shortcuts.
+        let mut refresh = false;
+        ctx.input_mut(|i| {
+            if i.consume_key(egui::Modifiers::COMMAND, egui::Key::F) {
+                self.tab = Tab::Library;
+                self.focus_filter = true;
+            }
+            if i.consume_key(egui::Modifiers::NONE, egui::Key::F5) {
+                refresh = true;
+            }
+            for (key, tab) in [
+                (egui::Key::Num1, Tab::Library),
+                (egui::Key::Num2, Tab::Queue),
+                (egui::Key::Num3, Tab::Art),
+                (egui::Key::Num4, Tab::Console),
+                (egui::Key::Num5, Tab::Settings),
+                (egui::Key::Num6, Tab::Log),
+            ] {
+                if i.consume_key(egui::Modifiers::COMMAND, key) {
+                    self.tab = tab;
                 }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui
-                        .button("🔍 Discover")
-                        .on_hover_text("Find the Xbox on your network")
-                        .clicked()
-                    {
-                        self.show_discover = true;
-                        self.start_discover(&ctx);
-                    }
-                    let cfg = self.cfg();
-                    let snap = self.library.data.lock().unwrap();
-                    let (dot, tip) = if cfg.xbox_host.trim().is_empty() {
-                        (AMBER, "No Xbox address set".to_string())
-                    } else if let Some(e) = &snap.console_error {
-                        (RED, e.clone())
-                    } else if snap.console_checked {
-                        (GREEN, "Connected".to_string())
-                    } else {
-                        (ui.visuals().weak_text_color(), "Not checked yet".to_string())
-                    };
-                    ui.label(
-                        RichText::new(if cfg.xbox_host.is_empty() {
-                            "no Xbox"
-                        } else {
-                            cfg.xbox_host.as_str()
-                        })
-                        .monospace(),
-                    )
-                    .on_hover_text(&tip);
-                    let (rect, resp) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
-                    ui.painter().circle_filled(rect.center(), 5.0, dot);
-                    resp.on_hover_text(tip);
-                });
-            });
-            ui.add_space(2.0);
+            }
         });
+        if refresh {
+            let cfg = self.cfg();
+            match self.tab {
+                Tab::Art => self.aurora.refresh(&cfg, &ctx),
+                Tab::Console => self.console.go(&cfg, self.console.path(), &ctx),
+                _ => self.refresh_library(&ctx, true),
+            }
+        }
+
+        self.sidebar(ui, &ctx);
 
         egui::Panel::bottom("status").show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -1235,6 +1406,7 @@ impl eframe::App for App {
         egui::CentralPanel::default().show(ui, |ui| match self.tab {
             Tab::Library => self.library_tab(ui),
             Tab::Queue => self.queue_tab(ui),
+            Tab::Art => self.art_tab(ui),
             Tab::Console => self.console_tab(ui),
             Tab::Settings => self.settings_tab(ui),
             Tab::Log => self.log_tab(ui),
@@ -1255,6 +1427,82 @@ impl eframe::App for App {
 
         self.windows(&ctx);
     }
+}
+
+impl LibView {
+    fn shows(self, r: &Row) -> bool {
+        match self {
+            LibView::All => true,
+            LibView::NotConverted => !r.isos.is_empty() && r.god.is_none(),
+            LibView::NotOnXbox => !r.on_console,
+            LibView::OnXbox => r.on_console,
+        }
+    }
+}
+
+/// One entry of the sidebar.
+fn nav_item(
+    ui: &mut egui::Ui,
+    selected: bool,
+    icon: &str,
+    label: &str,
+    badge: Option<(String, Color32)>,
+) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 34.0), egui::Sense::click());
+    let painter = ui.painter();
+    if selected {
+        painter.rect_filled(rect, 6.0, Color32::from_rgb(0x1d, 0x3a, 0x1d));
+        painter.rect_filled(
+            egui::Rect::from_min_size(rect.left_top() + egui::vec2(0.0, 7.0), egui::vec2(3.0, 20.0)),
+            2.0,
+            GREEN,
+        );
+    } else if resp.hovered() {
+        painter.rect_filled(rect, 6.0, Color32::from_gray(34));
+    }
+    let fg = if selected {
+        Color32::WHITE
+    } else {
+        Color32::from_gray(200)
+    };
+    painter.text(
+        rect.left_center() + egui::vec2(14.0, 0.0),
+        egui::Align2::LEFT_CENTER,
+        icon,
+        egui::FontId::proportional(16.0),
+        if selected { GREEN } else { Color32::from_gray(160) },
+    );
+    painter.text(
+        rect.left_center() + egui::vec2(42.0, 0.0),
+        egui::Align2::LEFT_CENTER,
+        label,
+        egui::FontId::proportional(15.0),
+        fg,
+    );
+    if let Some((text, color)) = badge {
+        let galley = painter.layout_no_wrap(text, egui::FontId::proportional(12.0), Color32::WHITE);
+        let size = galley.size() + egui::vec2(12.0, 4.0);
+        let r = egui::Rect::from_min_size(
+            egui::pos2(rect.right() - 8.0 - size.x, rect.center().y - size.y / 2.0),
+            size,
+        );
+        painter.rect_filled(r, size.y / 2.0, color.gamma_multiply(0.45));
+        painter.galley(r.min + egui::vec2(6.0, 2.0), galley, Color32::WHITE);
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A friendly placeholder for pages with nothing to show yet.
+fn empty_state(ui: &mut egui::Ui, icon: &str, title: &str, body: &str) {
+    ui.add_space(ui.available_height().min(400.0) * 0.18);
+    ui.vertical_centered(|ui| {
+        ui.label(RichText::new(icon).size(44.0).color(Color32::from_gray(110)));
+        ui.add_space(6.0);
+        ui.label(RichText::new(title).size(20.0).strong());
+        ui.add_space(2.0);
+        ui.label(RichText::new(body).weak());
+        ui.add_space(10.0);
+    });
 }
 
 fn open_path(p: &Path) {
