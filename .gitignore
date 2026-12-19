@@ -8,3 +8,7 @@ god/
 
 # Your real settings (contains the FTP password)
 .env
+
+# Rust build output and packaged AppImages
+gui/target/
+gui/dist/

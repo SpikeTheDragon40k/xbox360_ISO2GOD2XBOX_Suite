@@ -1,0 +1,7 @@
+#!/bin/sh
+# AppImage entry point.
+HERE="$(dirname "$(readlink -f "$0")")"
+# Fallback copies of libraries that winit loads at runtime. They are appended,
+# so the system's own copies always win.
+export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}$HERE/usr/lib/fallback"
+exec "$HERE/usr/bin/xbox360-suite" "$@"

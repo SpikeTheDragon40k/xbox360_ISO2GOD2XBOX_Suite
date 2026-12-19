@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Xbox 360 Suite
+GenericName=Xbox 360 game manager
+Comment=Convert Xbox 360 ISOs to Games on Demand and upload them to your console
+Exec=xbox360-suite %F
+Icon=xbox360-suite
+Terminal=false
+Categories=Utility;Game;
+Keywords=xbox;xbox360;iso;god;ftp;aurora;fsd;
+MimeType=application/x-iso9660-image;
+StartupWMClass=xbox360-suite

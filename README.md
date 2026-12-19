@@ -15,8 +15,58 @@ Bash scripts for Linux that batch-convert Xbox 360 `.iso` images to
 | `god2xbox.sh` | Uploads every converted game to the console with `lftp`, with a live progress bar, speed and ETA. |
 | `xbox360-tui.sh` | Optional menu that runs the two scripts and edits your settings. |
 | `.env.example` | Template for your settings. |
+| `gui/` | **Xbox 360 Suite**, a desktop app that does all of the above in one window. Ships as an AppImage. |
 
-## Requirements
+
+## Desktop app: Xbox 360 Suite (AppImage)
+
+One window for the whole job, with nothing else to install: the conversion
+is built in (it uses iso2god-rs as a library) and so is the FTP client.
+
+- **Library:** every game in one list, merged by Title ID, with its icon and
+  name, and whether it exists as an ISO, as a converted game and on the Xbox.
+  **Send everything new to the Xbox** converts and uploads all that's missing.
+- **Queue:** conversions and uploads run in the background, one converting
+  while another uploads, with progress, speed and ETA. Pause, resume, cancel,
+  retry and reorder jobs. Drag `.iso` files or GOD folders onto the window to
+  queue them.
+- **Resumable uploads:** files already on the console are skipped, partial
+  files continue where they stopped, and a dropped connection reconnects
+  automatically.
+- **Discover:** finds the console's FTP server on your network, so you don't
+  have to type its IP address.
+- **Xbox files:** browse the console's drives, and rename, delete, download or
+  create folders.
+- **Icons:** downloaded from XboxUnity for the library, and optionally
+  embedded in converted games so the dashboard shows them.
+
+Settings live in `~/.config/xbox360-suite/config.toml` (mode 600). On first
+run the app picks up a `.env` from the current folder, and Settings has
+**Import .env** for the one the scripts use.
+
+### Run it
+
+Download `Xbox360Suite-<version>-x86_64.AppImage` from the
+[Releases](https://github.com/SpikeTheDragon40k/xbox360_ISO2GOD2XBOX_Suite/releases)
+page (or the latest *AppImage* workflow run), then:
+
+```bash
+chmod +x Xbox360Suite-*-x86_64.AppImage
+./Xbox360Suite-*-x86_64.AppImage
+```
+
+### Build it
+
+```bash
+cd gui
+cargo run --release                 # run from source
+packaging/build-appimage.sh         # build dist/Xbox360Suite-<version>-x86_64.AppImage
+```
+
+The CI builds on Ubuntu 22.04, so the AppImage runs on that release and anything newer.
+Pushing a `v*` tag attaches the AppImage to a GitHub release.
+
+## Requirements (scripts)
 
 - Linux with Bash 4.3+
 - [iso2god-rs](https://github.com/iliazeus/iso2god-rs) on your `PATH` as `iso2god`

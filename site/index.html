@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ISO2GOD2XBOX Suite</title>
-<meta name="description" content="Bash scripts for Linux that batch-convert Xbox 360 ISO images to Games on Demand (GOD) format and upload them to a modded Xbox 360 over FTP.">
+<meta name="description" content="A Linux desktop app (AppImage) and Bash scripts that convert Xbox 360 ISO images to Games on Demand (GOD) format and upload them to a modded Xbox 360 over FTP.">
 <link rel="icon" type="image/svg+xml" href="logo.svg">
 <link rel="icon" type="image/png" href="logo.png">
 <meta property="og:type" content="website">
@@ -91,6 +91,8 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:12px 24px;justify-content:space-bet
 footer nav{all:unset;display:flex;flex-wrap:wrap;gap:16px}
 footer a{color:var(--muted)}
 footer a:hover{color:var(--text)}
+.shot{display:block;width:100%;height:auto;border:1px solid var(--border);border-radius:var(--radius);box-shadow:0 20px 60px rgba(0,0,0,.5);margin:0 0 32px}
+.sub{font-size:20px;margin:36px 0 12px}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -100,7 +102,8 @@ footer a:hover{color:var(--text)}
   <div class="wrap">
     <a class="brand" href="#top"><img src="logo.svg" alt="">ISO2GOD2XBOX Suite</a>
     <div class="links">
-      <a href="#features">Features</a>
+      <a href="#app">Desktop app</a>
+      <a href="#features">Scripts</a>
       <a href="#how">How it works</a>
       <a href="#faq">FAQ</a>
       <a class="gh" href="https://github.com/SpikeTheDragon40k/xbox360_ISO2GOD2XBOX_Suite">GitHub</a>
@@ -112,22 +115,62 @@ footer a:hover{color:var(--text)}
   <div class="wrap">
     <img src="logo.svg" alt="ISO2GOD2XBOX Suite logo">
     <h1>ISO2GOD2XBOX <span>Suite</span></h1>
-    <p class="tag">Turn your Xbox 360 ISOs into installed games: convert and upload in one go, from Linux.</p>
+    <p class="tag">Turn your Xbox 360 ISOs into installed games: convert and upload in one go, from Linux. Use the desktop app or the scripts.</p>
     <div class="flow" aria-label="Pipeline: ISO, then GOD, then Xbox 360">
       <b>.iso</b><i>→</i><b>Games on Demand</b><i>→</i><b>Xbox 360 over FTP</b>
     </div>
     <div class="btns">
-      <a class="btn primary" href="#how">Get started</a>
-      <a class="btn ghost" href="https://github.com/SpikeTheDragon40k/xbox360_ISO2GOD2XBOX_Suite">View on GitHub</a>
+      <a class="btn primary" href="#app">Get the desktop app</a>
+      <a class="btn ghost" href="#how">Use the scripts</a>
     </div>
   </div>
 </header>
 
 <main>
+<section id="app">
+  <div class="wrap">
+    <h2>The desktop app</h2>
+    <p class="lead"><b>Xbox 360 Suite</b> does the whole job in one window: see every game you have, convert, upload and manage your console. It's a single AppImage with nothing else to install.</p>
+    <img class="shot" src="app-library.png" width="1100" height="400" alt="Xbox 360 Suite's library: each game with its icon, Title ID, and whether it exists as an ISO, as a converted game and on the Xbox">
+    <div class="grid">
+      <div class="card"><span class="ico">📚</span><h3>One library</h3><p>ISOs, converted games and games on the console in one list, matched by Title ID, with names and icons. One click sends everything new to the Xbox.</p></div>
+      <div class="card"><span class="ico">⚡</span><h3>A queue that never waits</h3><p>The next game converts while the last one uploads. Progress, speed and time left for each job; pause, resume, cancel, retry and reorder.</p></div>
+      <div class="card"><span class="ico">🖱️</span><h3>Drag and drop</h3><p>Drop <code>.iso</code> files, a folder of ISOs or converted games onto the window to queue them.</p></div>
+      <div class="card"><span class="ico">🔁</span><h3>Uploads that survive</h3><p>Files already on the console are skipped, partial files continue where they stopped, and a dropped connection reconnects by itself.</p></div>
+      <div class="card"><span class="ico">📡</span><h3>Finds your Xbox</h3><p><b>Discover</b> scans your network for the console's FTP server, so you don't have to look up its IP address.</p></div>
+      <div class="card"><span class="ico">🗂️</span><h3>Console file manager</h3><p>Browse the Xbox's drives, and rename, delete, download or create folders, all over FTP.</p></div>
+      <div class="card"><span class="ico">🖼️</span><h3>Icons on the dashboard</h3><p>Game icons are fetched from XboxUnity and can be embedded in converted games, so Aurora and FSD show them.</p></div>
+      <div class="card"><span class="ico">📦</span><h3>Nothing to install</h3><p>The converter and the FTP client are built in. No iso2god, no lftp, no terminal.</p></div>
+    </div>
+    <h3 class="sub">Get it</h3>
+    <ol class="steps">
+      <li>
+        <h3>Download the AppImage</h3>
+        <p>Get <code>Xbox360Suite-&lt;version&gt;-x86_64.AppImage</code> from the <a href="https://github.com/SpikeTheDragon40k/xbox360_ISO2GOD2XBOX_Suite/releases">Releases page</a>. It runs on Ubuntu 22.04 and newer, and other distros from the same era onward.</p>
+      </li>
+      <li>
+        <h3>Make it executable and start it</h3>
+        <div class="code"><pre><code>chmod +x Xbox360Suite-*-x86_64.AppImage
+./Xbox360Suite-*-x86_64.AppImage</code></pre></div>
+        <p>Or right-click it, allow it to run as a program in its properties, and double-click it.</p>
+      </li>
+      <li>
+        <h3>Point it at your games and your Xbox</h3>
+        <p>On first start the app opens <b>Settings</b>: choose your ISO folder and where converted games go, then press <b>Discover Xbox</b> (or type the console's IP) and <b>Test connection</b>. Already using the scripts? <b>Import .env</b> brings your settings over.</p>
+      </li>
+      <li>
+        <h3>Send your games</h3>
+        <p>In the <b>Library</b>, press <b>Send everything new to the Xbox</b>, or <b>Convert + upload</b> on single games. Then run a <b>content scan</b> in Aurora or FSD.</p>
+      </li>
+    </ol>
+    <p>Want to build it yourself? It's Rust: <code>cd gui &amp;&amp; cargo run --release</code>, or <code>gui/packaging/build-appimage.sh</code> for the AppImage.</p>
+  </div>
+</section>
+
 <section id="features">
   <div class="wrap">
-    <h2>What it does</h2>
-    <p class="lead">Three small Bash scripts: one converts, one uploads, and an optional menu runs both for you.</p>
+    <h2>The scripts</h2>
+    <p class="lead">Prefer the terminal, or running on a headless box? Three small Bash scripts: one converts, one uploads, and an optional menu runs both for you.</p>
     <div class="grid">
       <div class="card"><span class="ico">💿</span><h3>Batch conversion</h3><p>Converts every <code>.iso</code> in a folder to Games on Demand format with iso2god-rs, one after another.</p></div>
       <div class="card"><span class="ico">🛡️</span><h3>Your ISOs stay safe</h3><p>An ISO is deleted only if the conversion succeeded <em>and</em> output was actually written. Not enough free disk space? The game is skipped. Pressing Ctrl+C never deletes the ISO being converted. Or keep every ISO with <code>-k</code>.</p></div>
@@ -141,8 +184,8 @@ footer a:hover{color:var(--text)}
 
 <section id="how">
   <div class="wrap">
-    <h2>How it works</h2>
-    <p class="lead">New to this? Follow these steps in order. Each one tells you what you need and why.</p>
+    <h2>How it works with the scripts</h2>
+    <p class="lead">New to this? Follow these steps in order. Each one tells you what you need and why. (Using the <a href="#app">desktop app</a>? You only need step 1, and the last step.)</p>
     <ol class="steps">
       <li>
         <h3>Get your console ready</h3>
@@ -209,27 +252,30 @@ nano .env</code></pre></div>
   <div class="wrap">
     <h2>FAQ</h2>
     <p class="lead">Common questions, answered from the project's documentation.</p>
+    <details><summary>Should I use the desktop app or the scripts?</summary><div><p>The <a href="#app">desktop app</a> is the easiest: one download, nothing else to install, and it adds a game library, a job queue, network discovery and a console file manager. The scripts suit headless machines, servers and automation. Both read the same kind of settings: the app can import the scripts' <code>.env</code>.</p></div></details>
     <details><summary>What is "Games on Demand" (GOD) format?</summary><div><p>It's the format the Xbox 360 uses for games installed to its drive. Converting an ISO to GOD lets you launch it from Aurora or FreeStyle Dash without a disc. The conversion itself is done by <a href="https://github.com/iliazeus/iso2god-rs">iso2god-rs</a>.</p></div></details>
-    <details><summary>Will it delete my ISOs?</summary><div><p>By default, yes, but only after a conversion that succeeded and actually produced output. Set <code>KEEP_ISOS=1</code> or pass <code>-k</code> to keep them. Pressing Ctrl+C never deletes the ISO being converted. Each run writes a log file to the output folder.</p></div></details>
-    <details><summary>My upload stopped halfway. What now?</summary><div><p>Just run <code>./god2xbox.sh</code> again. Files that are already on the console are skipped, so it carries on from where it stopped.</p></div></details>
-    <details><summary>My games are on a USB drive, not the internal hard drive.</summary><div><p>Change <code>XBOX_REMOTE_PATH</code> (or pass <code>-r</code>), for example to a path under <code>/Usb0/</code>. If the folder you set doesn't exist, the script lists the folders at the top of the console's FTP server so you can pick the right one.</p></div></details>
+    <details><summary>Will it delete my ISOs?</summary><div><p>The desktop app keeps them unless you turn that off in Settings. The scripts delete them by default, but only after a conversion that succeeded and actually produced output. Set <code>KEEP_ISOS=1</code> or pass <code>-k</code> to keep them. Pressing Ctrl+C never deletes the ISO being converted. Each run writes a log file to the output folder.</p></div></details>
+    <details><summary>My upload stopped halfway. What now?</summary><div><p>In the desktop app, press <b>Retry</b> in the queue (it also reconnects by itself after a dropped connection). With the scripts, just run <code>./god2xbox.sh</code> again. Either way, files that are already on the console are skipped and the upload carries on from where it stopped.</p></div></details>
+    <details><summary>My games are on a USB drive, not the internal hard drive.</summary><div><p>In the app, change <b>Games folder on the Xbox</b> in Settings; use the <b>Xbox files</b> tab to find the right path. With the scripts, change <code>XBOX_REMOTE_PATH</code> (or pass <code>-r</code>), for example to a path under <code>/Usb0/</code>. If the folder you set doesn't exist, the script lists the folders at the top of the console's FTP server so you can pick the right one.</p></div></details>
     <details><summary>I uploaded the games but can't see them.</summary><div><p>Run a content scan in Aurora or FSD after uploading.</p></div></details>
-    <details><summary>Does it work on Windows or macOS?</summary><div><p>It's written for Linux (Bash 4.3+). The live progress bar relies on Linux's <code>/proc</code>; elsewhere the upload falls back to plain output.</p></div></details>
-    <details><summary>Is my FTP password safe?</summary><div><p>Keep it in <code>.env</code> with <code>chmod 600</code>. The password is passed to lftp through an environment variable, so it never appears in the process list. Avoid <code>-p</code> on the command line, because it ends up in your shell history. <code>god2xbox.sh</code> warns you if <code>.env</code> is readable by other users, and <code>.env</code> is git-ignored.</p></div></details>
-    <details><summary>Can I use it for games I don't own?</summary><div><p>No. Only use these scripts with games you own.</p></div></details>
+    <details><summary>Does it work on Windows or macOS?</summary><div><p>The desktop app is a Linux AppImage. The scripts are written for Linux too (Bash 4.3+): their live progress bar relies on Linux's <code>/proc</code>, and elsewhere the upload falls back to plain output.</p></div></details>
+    <details><summary>Is my FTP password safe?</summary><div><p>The desktop app stores it in <code>~/.config/xbox360-suite/config.toml</code>, readable only by you. For the scripts, keep it in <code>.env</code> with <code>chmod 600</code>. The password is passed to lftp through an environment variable, so it never appears in the process list. Avoid <code>-p</code> on the command line, because it ends up in your shell history. <code>god2xbox.sh</code> warns you if <code>.env</code> is readable by other users, and <code>.env</code> is git-ignored.</p></div></details>
+    <details><summary>Can I use it for games I don't own?</summary><div><p>No. Only use this software with games you own.</p></div></details>
   </div>
 </section>
 
 <section id="credits">
   <div class="wrap">
     <h2>Credits</h2>
-    <p class="lead">This suite is glue around some excellent tools:</p>
+    <p class="lead">This suite is built on some excellent projects:</p>
     <div class="grid">
-      <div class="card"><h3><a href="https://github.com/iliazeus/iso2god-rs">iso2god-rs</a></h3><p>Does the actual ISO → GOD conversion.</p></div>
-      <div class="card"><h3>lftp</h3><p>Handles the FTP transfer and resuming.</p></div>
+      <div class="card"><h3><a href="https://github.com/iliazeus/iso2god-rs">iso2god-rs</a></h3><p>Does the actual ISO → GOD conversion, in the scripts and, as a library, in the app.</p></div>
+      <div class="card"><h3><a href="https://github.com/emilk/egui">egui</a></h3><p>Draws the desktop app's interface.</p></div>
+      <div class="card"><h3><a href="https://xboxunity.net">XboxUnity</a></h3><p>Provides the game icons the app shows and embeds.</p></div>
+      <div class="card"><h3>lftp</h3><p>Handles the scripts' FTP transfer and resuming.</p></div>
       <div class="card"><h3>whiptail / dialog</h3><p>Draw the optional text menu.</p></div>
     </div>
-    <p class="note">Not affiliated with Microsoft or with the iso2god-rs project.</p>
+    <p class="note">Not affiliated with Microsoft, XboxUnity or the iso2god-rs project.</p>
   </div>
 </section>
 </main>
