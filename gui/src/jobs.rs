@@ -39,6 +39,8 @@ pub struct Job {
     pub god: Option<PathBuf>,
     /// A DLC or other content package to install.
     pub package: Option<crate::packages::Package>,
+    /// Console drive to upload to; `None` means the one in Settings.
+    pub drive: Option<String>,
     pub upload: bool,
     pub stage: Stage,
     pub running: bool,
@@ -87,6 +89,8 @@ pub struct Queue {
     pub library_dirty: Arc<AtomicBool>,
     /// While set, no new job starts (running ones are paused separately).
     pub hold: Arc<AtomicBool>,
+    /// Drive new jobs upload to (chosen on the Library and DLC pages).
+    pub drive: Arc<Mutex<Option<String>>>,
     next_id: Arc<AtomicU64>,
 }
 
@@ -98,6 +102,7 @@ impl Queue {
             log: Arc::default(),
             library_dirty: Arc::default(),
             hold: Arc::default(),
+            drive: Arc::default(),
             next_id: Arc::new(AtomicU64::new(1)),
         };
         for stage in [Stage::Convert, Stage::Upload] {
@@ -120,6 +125,7 @@ impl Queue {
 
     fn add(&self, title: String, title_id: Option<String>, iso: Option<PathBuf>, god: Option<PathBuf>, upload: bool) {
         let stage = if iso.is_some() { Stage::Convert } else { Stage::Upload };
+        let drive = self.drive.lock().unwrap().clone();
         let mut jobs = self.jobs.lock().unwrap();
         // Don't queue the same thing twice.
         if jobs
@@ -135,6 +141,7 @@ impl Queue {
             iso,
             god,
             package: None,
+            drive,
             upload,
             stage,
             running: false,
@@ -156,6 +163,7 @@ impl Queue {
     }
 
     pub fn add_package(&self, pkg: crate::packages::Package) {
+        let drive = self.drive.lock().unwrap().clone();
         let mut jobs = self.jobs.lock().unwrap();
         if jobs
             .iter()
@@ -170,6 +178,7 @@ impl Queue {
             iso: None,
             god: None,
             package: Some(pkg),
+            drive,
             upload: true,
             stage: Stage::Upload,
             running: false,
@@ -245,16 +254,20 @@ impl Queue {
                             j.iso.clone(),
                             j.god.clone(),
                             j.package.clone(),
+                            j.drive.clone(),
                             j.title.clone(),
                             j.progress.clone(),
                             j.control.clone(),
                         )
                     })
             };
-            let Some((id, iso, god, package, title, progress, control)) = claimed else {
+            let Some((id, iso, god, package, drive, title, progress, control)) = claimed else {
                 continue;
             };
-            let cfg = self.config.lock().unwrap().clone();
+            let mut cfg = self.config.lock().unwrap().clone();
+            if let Some(d) = &drive {
+                cfg = cfg.on_drive(d);
+            }
             ctx.request_repaint();
 
             // A panic must fail the job, not kill the worker and hang the queue.
@@ -366,6 +379,17 @@ impl Queue {
         }
         let files = pkg.files(cfg);
         let remote = pkg.remote_path(cfg);
+        let drive = remote
+            .trim_start_matches('/')
+            .split('/')
+            .next()
+            .unwrap_or("Hdd1")
+            .to_string();
+        self.log.push(format!(
+            "{}: {}",
+            pkg.name(),
+            crate::storage::check_room(cfg, &drive, pkg.size)?
+        ));
         self.log.push(format!(
             "Installing {} ({}, {}) [{}] to {}:{remote}",
             pkg.name(),
@@ -391,6 +415,16 @@ impl Queue {
         let tid = god.file_name().unwrap().to_string_lossy().to_string();
         let remote = xbox::join(&cfg.remote_base(), &tid);
         let size = convert::dir_size(&god);
+        // Only what isn't on the console yet needs room.
+        let present = xbox::connect(cfg)
+            .map(|mut ftp| {
+                let n = crate::storage::tree_size(&mut ftp, &remote);
+                let _ = ftp.quit();
+                n
+            })
+            .unwrap_or(0);
+        let note = crate::storage::check_room(cfg, &cfg.drive(), size.saturating_sub(present))?;
+        self.log.push(format!("{title}: {note}"));
         self.log.push(format!(
             "Uploading {title} [{tid}] ({}) to {}:{remote}",
             human_bytes(size),

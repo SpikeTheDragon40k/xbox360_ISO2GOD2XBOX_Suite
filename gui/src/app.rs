@@ -21,6 +21,7 @@ use crate::xbox;
 mod addons;
 mod art;
 mod saves;
+mod storage;
 mod updates;
 mod welcome;
 
@@ -37,6 +38,7 @@ enum Tab {
     Updates,
     Addons,
     Saves,
+    Storage,
     Console,
     Settings,
     Log,
@@ -90,6 +92,7 @@ enum Confirm {
         profile: crate::saves::Profile,
     },
     DeleteBackup(crate::saves::Backup),
+    DeleteLeftovers(Vec<crate::storage::Finding>),
 }
 
 #[derive(Default)]
@@ -116,6 +119,8 @@ pub struct App {
     addons: addons::AddonsUi,
     saves: crate::saves::Saves,
     sv: saves::SavesUi,
+    storage: crate::storage::Storage,
+    st: storage::StorageUi,
     /// Paths given on the command line ("Open with"), handled like a drop.
     opened: Vec<PathBuf>,
     discover: Arc<Mutex<Discover>>,
@@ -170,6 +175,8 @@ impl App {
             addons: Default::default(),
             saves: Default::default(),
             sv: Default::default(),
+            storage: Default::default(),
+            st: Default::default(),
             opened: std::env::args_os()
                 .skip(1)
                 .map(PathBuf::from)
@@ -371,6 +378,9 @@ impl App {
             if std::mem::take(&mut self.focus_filter) {
                 resp.request_focus();
             }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                self.drive_picker(ui, &snap.drives);
+            });
         });
 
         let to_convert: Vec<&Row> = snap
@@ -392,11 +402,11 @@ impl App {
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let n = to_convert.len() + to_upload.len();
-                if ui
-                    .add_enabled(
-                        n > 0,
-                        egui::Button::new(RichText::new(format!("🚀 Send everything new to the Xbox ({n})")).strong()),
-                    )
+                let send = ui.add_enabled(
+                    n > 0,
+                    egui::Button::new(RichText::new(format!("🚀 Send everything new to the Xbox ({n})")).strong()),
+                );
+                if send
                     .on_hover_text(
                         "Convert every ISO that isn't converted yet and upload every game that isn't on the console",
                     )
@@ -451,7 +461,7 @@ impl App {
             })
             .collect();
 
-        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+        egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
             egui::Grid::new("library")
                 .num_columns(6)
                 .striped(true)
@@ -473,6 +483,8 @@ impl App {
     }
 
     fn library_row(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, r: &Row) {
+        let drives_known = self.library.data.lock().unwrap().drives.len();
+        let default_drive = cfg.drive();
         let size = egui::vec2(40.0, 40.0);
         match r
             .title_id
@@ -548,7 +560,13 @@ impl App {
                 ui.weak(human_bytes(g.size));
             }
         });
-        tick(ui, r.on_console, None);
+        ui.horizontal(|ui| {
+            tick(ui, r.on_console, None);
+            // Name the drive once there is more than one, or it isn't the usual one.
+            if r.on_console && (drives_known > 1 || r.drives.iter().any(|d| *d != default_drive)) {
+                ui.weak(r.drives.join(", "));
+            }
+        });
 
         ui.horizontal(|ui| {
             let readable = r.iso_error.is_none();
@@ -689,7 +707,12 @@ impl App {
                         }
                         ui.colored_label(if paused { AMBER } else { col }, if paused { "Paused" } else { txt });
                         if j.upload && matches!(j.stage, Stage::Convert) {
-                            ui.weak("→ then upload");
+                            ui.weak("then upload");
+                        }
+                        if let Some(d) = &j.drive
+                            && j.upload
+                        {
+                            ui.weak(format!("to {d}"));
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if j.stage.finished() {
@@ -1139,6 +1162,14 @@ impl App {
                         profile.label()
                     ),
                 ),
+                Confirm::DeleteLeftovers(items) => (
+                    "Delete these leftovers?",
+                    format!(
+                        "Permanently delete {} item(s), {}, from the console?",
+                        items.len(),
+                        human_bytes(items.iter().map(|f| f.size).sum())
+                    ),
+                ),
                 Confirm::DeleteBackup(b) => (
                     "Delete this backup?",
                     format!(
@@ -1207,6 +1238,9 @@ impl App {
                         }
                         Confirm::RestoreSave { backup, profile } => {
                             self.saves.restore(&cfg, ctx, backup, profile, self.sv.safety);
+                        }
+                        Confirm::DeleteLeftovers(items) => {
+                            self.storage.delete(&cfg, ctx, items);
                         }
                         Confirm::DeleteBackup(b) => {
                             if let Err(e) = self.saves.delete_backup(&cfg, &b) {
@@ -1331,7 +1365,7 @@ impl App {
                     badge(waiting).map(|b| (b, if active > 0 { GREEN } else { AMBER }))
                 };
                 #[allow(clippy::type_complexity)]
-                let items: [(Tab, &str, &str, Option<(String, Color32)>, &str); 9] = [
+                let items: [(Tab, &str, &str, Option<(String, Color32)>, &str); 10] = [
                     (
                         Tab::Library,
                         "📚",
@@ -1356,9 +1390,10 @@ impl App {
                         "Ctrl+5",
                     ),
                     (Tab::Saves, "💾", "Saves", None, "Ctrl+6"),
-                    (Tab::Console, "📁", "Xbox files", None, "Ctrl+7"),
-                    (Tab::Settings, "⚙", "Settings", None, "Ctrl+8"),
-                    (Tab::Log, "📜", "Log", None, "Ctrl+9"),
+                    (Tab::Storage, "🗄", "Storage", None, "Ctrl+7"),
+                    (Tab::Console, "📁", "Xbox files", None, "Ctrl+8"),
+                    (Tab::Settings, "⚙", "Settings", None, "Ctrl+9"),
+                    (Tab::Log, "📜", "Log", None, "Ctrl+0"),
                 ];
                 for (tab, icon, label, badge, keys) in items {
                     if nav_item(ui, self.tab == tab, icon, label, badge)
@@ -1483,9 +1518,10 @@ impl eframe::App for App {
                 (egui::Key::Num4, Tab::Updates),
                 (egui::Key::Num5, Tab::Addons),
                 (egui::Key::Num6, Tab::Saves),
-                (egui::Key::Num7, Tab::Console),
-                (egui::Key::Num8, Tab::Settings),
-                (egui::Key::Num9, Tab::Log),
+                (egui::Key::Num7, Tab::Storage),
+                (egui::Key::Num8, Tab::Console),
+                (egui::Key::Num9, Tab::Settings),
+                (egui::Key::Num0, Tab::Log),
             ] {
                 if i.consume_key(egui::Modifiers::COMMAND, key) {
                     self.tab = tab;
@@ -1502,7 +1538,8 @@ impl eframe::App for App {
                     }
                 }
                 Tab::Console => self.console.go(&cfg, self.console.path(), &ctx),
-                Tab::Addons => self.addons.check(&cfg, &ctx),
+                Tab::Addons => self.addons.check(&self.upload_cfg(), &ctx),
+                Tab::Storage => self.refresh_storage(&ctx),
                 Tab::Saves => {
                     self.saves.reload_backups(&cfg);
                     if !cfg.xbox_host.trim().is_empty() {
@@ -1560,6 +1597,7 @@ impl eframe::App for App {
             Tab::Updates => self.updates_tab(ui),
             Tab::Addons => self.addons_tab(ui),
             Tab::Saves => self.saves_tab(ui),
+            Tab::Storage => self.storage_tab(ui),
             Tab::Console => self.console_tab(ui),
             Tab::Settings => self.settings_tab(ui),
             Tab::Log => self.log_tab(ui),
