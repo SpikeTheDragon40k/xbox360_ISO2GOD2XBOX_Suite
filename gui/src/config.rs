@@ -111,6 +111,30 @@ impl Config {
         }
     }
 
+    /// The console drive in the games folder path: "Hdd1" in
+    /// `/Hdd1/Content/0000000000000000`.
+    pub fn drive(&self) -> String {
+        self.remote_base()
+            .trim_start_matches('/')
+            .split('/')
+            .next()
+            .unwrap_or("Hdd1")
+            .to_string()
+    }
+
+    /// The same settings with the games folder on another drive.
+    pub fn on_drive(&self, drive: &str) -> Config {
+        let base = self.remote_base();
+        let rest = base.trim_start_matches('/').split_once('/').map(|x| x.1).unwrap_or("");
+        let mut c = self.clone();
+        c.remote_path = if rest.is_empty() {
+            format!("/{drive}")
+        } else {
+            format!("/{drive}/{rest}")
+        };
+        c
+    }
+
     pub fn load() -> Config {
         let path = config_path();
         match fs::read_to_string(&path) {
@@ -207,6 +231,16 @@ fn env_candidates() -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn drives() {
+        let c = Config::default();
+        assert_eq!(c.drive(), "Hdd1");
+        let u = c.on_drive("Usb0");
+        assert_eq!(u.remote_base(), "/Usb0/Content/0000000000000000");
+        assert_eq!(u.drive(), "Usb0");
+        assert_eq!(c.remote_base(), "/Hdd1/Content/0000000000000000");
+    }
 
     #[test]
     fn imports_env_file() {

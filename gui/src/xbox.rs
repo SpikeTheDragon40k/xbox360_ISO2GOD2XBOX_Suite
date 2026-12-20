@@ -168,6 +168,7 @@ pub fn read(ftp: &mut FtpStream, remote: &str, max: u64) -> Result<Vec<u8>> {
 }
 
 /// Title ID folders already on the console.
+#[cfg(test)]
 pub fn remote_titles(cfg: &Config) -> Result<Vec<RemoteEntry>> {
     let mut ftp = connect(cfg)?;
     let v = list(&mut ftp, &cfg.remote_base())?;

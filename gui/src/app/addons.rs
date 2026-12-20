@@ -160,14 +160,16 @@ impl App {
         });
         self.tab = Tab::Addons;
         if n > 0 {
-            let cfg = self.cfg();
+            let cfg = self.upload_cfg();
             self.addons.check(&cfg, ctx);
         }
     }
 
     pub(super) fn addons_tab(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        let cfg = self.cfg();
+        // Destinations follow the drive chosen for uploads.
+        let cfg = self.upload_cfg();
+        let drives = self.library.data.lock().unwrap().drives.clone();
 
         ui.horizontal(|ui| {
             if ui.button("➕ Add files…").clicked() {
@@ -234,6 +236,12 @@ impl App {
                     self.notify(format!("Queued {n} package(s) to install."));
                     self.tab = Tab::Queue;
                 }
+                let before = self.queue.drive.lock().unwrap().clone();
+                self.drive_picker(ui, &drives);
+                if *self.queue.drive.lock().unwrap() != before {
+                    let c = self.upload_cfg();
+                    self.addons.check(&c, &ctx);
+                }
             });
         });
         if cfg.xbox_host.trim().is_empty() {
@@ -291,7 +299,7 @@ impl App {
                             ui.vertical(|ui| {
                                 ui.set_min_width(260.0);
                                 ui.add(egui::Label::new(RichText::new(p.name()).strong()).truncate())
-                                    .on_hover_text(format!("{}\n→ {}", p.path.display(), p.remote_path(&cfg)));
+                                    .on_hover_text(format!("{}\ngoes to {}", p.path.display(), p.remote_path(&cfg)));
                                 let game = if p.title_name.is_empty() {
                                     p.title_id.clone()
                                 } else {

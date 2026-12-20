@@ -13,6 +13,7 @@ mod library;
 mod packages;
 mod progress;
 mod saves;
+mod storage;
 mod updates;
 mod xbox;
 
@@ -33,7 +34,7 @@ fn main() -> eframe::Result {
         .with_title("Xbox 360 Suite")
         .with_app_id("xbox360-suite")
         .with_inner_size([1100.0, 720.0])
-        .with_min_inner_size([760.0, 480.0])
+        .with_min_inner_size([900.0, 600.0])
         .with_drag_and_drop(true);
     if let Some(icon) = icon {
         viewport = viewport.with_icon(icon);

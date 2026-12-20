@@ -22,6 +22,8 @@ pub struct Row {
     pub iso_error: Option<String>,
     pub god: Option<GodGame>,
     pub on_console: bool,
+    /// Console drives the game's folder is on ("Hdd1", "Usb0").
+    pub drives: Vec<String>,
     /// Media IDs of the local copies (ISOs and converted games), 8 hex digits.
     pub media_ids: Vec<String>,
 }
@@ -39,6 +41,8 @@ pub struct Snapshot {
     pub rows: Vec<Row>,
     pub console_error: Option<String>,
     pub console_checked: bool,
+    /// Drives found on the console that can hold games.
+    pub drives: Vec<String>,
 }
 
 type IsoCacheKey = (PathBuf, u64, Option<SystemTime>);
@@ -144,10 +148,10 @@ fn scan(
     let mut snap = Snapshot::default();
     if include_console && !cfg.xbox_host.trim().is_empty() {
         snap.console_checked = true;
-        match xbox::remote_titles(cfg) {
-            Ok(list) => {
-                for e in list {
-                    let tid = e.name.to_uppercase();
+        match console_titles(cfg) {
+            Ok((drives, list)) => {
+                snap.drives = drives;
+                for (drive, tid) in list {
                     let row = rows.entry(tid.clone()).or_insert_with(|| Row {
                         key: tid.clone(),
                         title_id: Some(tid.clone()),
@@ -158,6 +162,9 @@ fn scan(
                         ..Default::default()
                     });
                     row.on_console = true;
+                    if !row.drives.contains(&drive) {
+                        row.drives.push(drive);
+                    }
                 }
             }
             Err(e) => snap.console_error = Some(format!("{e:#}")),
@@ -167,6 +174,7 @@ fn scan(
         let prev = previous.lock().unwrap();
         snap.console_checked = prev.console_checked;
         snap.console_error = prev.console_error.clone();
+        snap.drives = prev.drives.clone();
         for r in prev.rows.iter().filter(|r| r.on_console) {
             let row = rows.entry(r.key.clone()).or_insert_with(|| Row {
                 key: r.key.clone(),
@@ -175,6 +183,7 @@ fn scan(
                 ..Default::default()
             });
             row.on_console = true;
+            row.drives = r.drives.clone();
         }
     }
 
@@ -187,4 +196,35 @@ fn scan(
     v.sort_by_key(|a| a.name.to_lowercase());
     snap.rows = v;
     snap
+}
+
+/// The console's drives, and every game folder on them as (drive, Title ID).
+type ConsoleTitles = (Vec<String>, Vec<(String, String)>);
+
+/// Every game folder on every drive, plus the drives.
+/// Falls back to the games folder from Settings when the root can't be read.
+fn console_titles(cfg: &Config) -> anyhow::Result<ConsoleTitles> {
+    let mut ftp = xbox::connect(cfg)?;
+    let mut drives = crate::storage::drives(&mut ftp).unwrap_or_default();
+    let mut out = Vec::new();
+    if drives.is_empty() {
+        let d = cfg.drive();
+        for e in xbox::list(&mut ftp, &cfg.remote_base())? {
+            if e.is_dir && convert::is_title_id(&e.name) {
+                out.push((d.clone(), e.name.to_uppercase()));
+            }
+        }
+        drives.push(d);
+    } else {
+        for d in &drives {
+            let base = cfg.on_drive(d).remote_base();
+            for e in xbox::list(&mut ftp, &base).unwrap_or_default() {
+                if e.is_dir && convert::is_title_id(&e.name) {
+                    out.push((d.clone(), e.name.to_uppercase()));
+                }
+            }
+        }
+    }
+    let _ = ftp.quit();
+    Ok((drives, out))
 }

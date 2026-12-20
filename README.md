@@ -70,7 +70,20 @@ is built in (it uses iso2god-rs as a library) and so is the FTP client.
   what's on the console first. Saves are tied to their profile, so they are
   only restored to the profile they came from.
 
-Keyboard: `Ctrl+1`–`Ctrl+9` switch pages, `Ctrl+F` filters the library, `F5`
+- **Storage:** **Scan** shows each console drive (internal disk, USB sticks)
+  with what's on it: how much games, title updates and DLC take, and the
+  biggest of them. Used and free space need XBDM running on the console
+  (Aurora's FTP can't report free space); without it, sizes are still shown.
+  **Clean up** finds leftovers: unfinished uploads, title updates whose game
+  isn't on the console, and empty folders. Nothing is deleted until you tick
+  items and confirm.
+
+- **Drive choice:** when the console has more than one drive, the Library and
+  DLC pages show a **to Hdd1 / to Usb0** picker for where uploads and
+  installs go; the Library shows which drive each game is on. Before
+  uploading, the app checks the drive has room (when XBDM can report it).
+
+Keyboard: `Ctrl+1`–`Ctrl+9` and `Ctrl+0` switch pages, `Ctrl+F` filters the library, `F5`
 refreshes the current page.
 
 On first start a short **setup guide** walks you through it: where your ISOs,
